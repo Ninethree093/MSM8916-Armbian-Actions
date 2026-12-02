@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 编译 mainline 内核（默认 6.12.x LTS），产出 Image.gz + 我们自维护的 dtb + 内核模块。
+# 编译 mainline 内核（默认 6.18.x LTS），产出 Image.gz + 我们自维护的 dtb + 内核模块。
 #
 # 设计取向：
 #   - 源码来自 kernel.org 官方 tarball（「纯 mainline」），不依赖任何第三方 fork
@@ -16,7 +16,7 @@
 
 set -euo pipefail
 
-KVER_MAJOR="${KVER_MAJOR:-6.12}"
+KVER_MAJOR="${KVER_MAJOR:-6.18}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${OUT:-$PWD/out/kernel}"
 WORK="${WORK:-$PWD/work/kernel}"

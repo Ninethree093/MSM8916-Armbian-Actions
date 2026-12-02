@@ -84,12 +84,31 @@ for p in boot/Image.gz "boot/dtb/${DTB}.dtb" boot/extlinux/extlinux.conf; do
   fi
 done
 
-# ---- 5. 压缩 + 校验 ----
+# ---- 5. 生成 boot.img（Android boot image）----
+# 单 rootfs 方案下内核在 /boot，由 lk2nd 读 extlinux.conf 加载。
+# 但 lk2nd 对 extlinux 的支持我们没在真机验证过，所以再给一个传统
+# Android boot image：lk2nd 可以直接按它引导内核，两条路都留着。
+# 造不出来不算失败（只告警），不能让一个可选的备用产物挡住整个发布。
+CMDLINE="root=UUID=${UUID} rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"
+BOOTIMG="$OUT/boot-${BOARD}.img"
+if command -v abootimg >/dev/null 2>&1; then
+  if sudo abootimg --create "$BOOTIMG" -k "$KERNEL_DIR/Image.gz" -c "$CMDLINE" >/dev/null 2>&1; then
+    sudo chown "$(id -u):$(id -g)" "$BOOTIMG"
+    echo "  ✓ boot-${BOARD}.img  $(stat -c %s "$BOOTIMG") 字节（内核 + cmdline）"
+    echo "    注意：这个 boot.img 不含设备树，靠 lk2nd 自己带 dtb"
+  else
+    echo "::warning::abootimg 造 boot.img 失败，跳过（不影响 rootfs 镜像）"
+  fi
+else
+  echo "::warning::没有 abootimg，跳过 boot.img"
+fi
+
+# ---- 6. 压缩 + 校验 ----
 log "压缩"
 zstd -q -10 -T0 --rm "$IMG" -o "${IMG}.zst"
 ( cd "$OUT" && sha256sum "${NAME}.img.zst" > "${NAME}.img.zst.sha256" )
 
-# ---- 6. 说明文件 ----
+# ---- 7. 说明文件 ----
 cat > "$OUT/${NAME}.INFO.txt" <<EOF
 MSM8916 Armbian 镜像
 ================================================
@@ -108,6 +127,11 @@ rootfs UUID   : ${UUID}
      fastboot flash rootfs ${NAME}.img.zst   # 先 zstd -d 解开
 3. 重启后约 30 秒，电脑上会出现一块新网卡，
    设备地址 192.168.68.1，DHCP 会给你 192.168.68.x
+
+备用引导方式（如果 lk2nd 没能从 rootfs 里读到 extlinux.conf）：
+     fastboot flash boot boot-${BOARD}.img
+  这个 boot.img 是标准 Android boot image，含内核和 root= 命令行，
+  不含设备树（由 lk2nd 提供）。
 
 默认账号：root / 1234，user / 1（user 有 sudo）。首次登录后请立即修改。
 
