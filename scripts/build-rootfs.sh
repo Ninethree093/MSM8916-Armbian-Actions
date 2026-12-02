@@ -38,7 +38,8 @@ cleanup() {
 log "安装依赖"
 sudo apt-get update -qq
 sudo apt-get install -y -qq --no-install-recommends \
-  mmdebstrap qemu-user-static binfmt-support e2fsprogs zstd jq
+  mmdebstrap qemu-user-static binfmt-support e2fsprogs zstd jq \
+  debian-archive-keyring ubuntu-keyring
 
 log "检查 arm64 二进制执行"
 if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
@@ -59,16 +60,18 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
 PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,dnsmasq,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools"
 
+# 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
+# mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
 case "$DISTRO" in
   ubuntu)
     sudo mmdebstrap --architectures=arm64 --variant=minbase \
       --components=main,universe --include="$PKGS" \
-      --mirror="$MIRROR" "$SUITE" "$OUT"
+      "$SUITE" "$OUT" "$MIRROR"
     ;;
   debian)
     sudo mmdebstrap --architectures=arm64 --variant=minbase \
-      --components=main,contrib --include="$PKGS" \
-      --mirror="$MIRROR" "$SUITE" "$OUT"
+      --include="$PKGS" \
+      "$SUITE" "$OUT" "$MIRROR"
     ;;
   *) echo "::error::未知 DISTRO=$DISTRO"; exit 1 ;;
 esac
