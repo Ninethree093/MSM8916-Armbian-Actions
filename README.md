@@ -107,6 +107,36 @@ USB gadget 只挂 **RNDIS + ACM**：RNDIS 让宿主看到 usb0，ACM 留一个�
 | USB 设备描述符 | manufacturer = `Ninethree` |
 | Release 标题与 `INFO.txt` | 均标注入构建者 |
 
+## USB 主机模式与有线网卡
+
+设备可以当 **USB 主机**，插 USB 有线网卡上网。
+
+**控制器**：msm8916 用的是 chipidea（`compatible = "qcom,ci-hdrc"`），
+内核已内建 `USB_CHIPIDEA_HOST` / `USB_OTG`，无需额外配置。
+
+**支持的网卡芯片**（全部编成内建，与社区那份 Debian13 一致）：
+
+| 芯片 | 驱动 | 说明 |
+| --- | --- | --- |
+| RTL8152 / 8153 系列（含 **RTL8152B**） | `USB_RTL8152=y` | 最常用，百兆/千兆 |
+| CoreChip **SR9900A** | `USB_NET_CDCETHER` / `USB_RTL8152` | 见下 |
+| CoreChip SR9700 / SR9800 | `USB_NET_SR9700` / `SR9800` | 同厂前代 |
+| ASIX AX8817x / AX88179 | `USB_NET_AX8817X` / `AX88179_178A` | 百兆/千兆 |
+| SMSC 75xx / 95xx | `USB_NET_SMSC75XX` / `SMSC95XX` | 常见板载方案 |
+
+关于 SR9900A：**主线没有 `USB_NET_SR9900` 这个驱动**。它实际是靠 CDC-ECM
+或 SR9700/SR9800 认到的，所以上面那组必须全开。另外本仓库自带一个上游已接受的
+补丁（`patches/0001-r8152-add-sr9900.patch`），把 `0x0fe6:0x9900` 加进 r8152
+的 ID 表，让 r8152 也能直接驱动它——升到含该补丁的内核后可以删掉。
+
+构建时会断言这个 ID 确实进了 `r8152.c`，补丁因上下文变化打不上会直接报错，
+不会出现「编译通过但插上认不到卡」这种查不出来的情况。
+
+> **单口限制**：这些棒子只有一个 USB 口，**主机模式和设备模式互斥**。
+> 当设备（RNDIS，192.168.68.1）时不能同时插网卡；要当主机插网卡，
+> 需要用 ID 脚接地的 OTG 线/转接，此时管理通道就变成那块网卡了。
+> 另外主机模式下 VBUS 供电有限，大功率网卡建议用带供电的 HUB。
+
 ## 当前状态
 
 **M1 阶段，尚未实机验证。** 这条链里最不确定的是「x86 上跨架构 bootstrap + chroot 配置」，

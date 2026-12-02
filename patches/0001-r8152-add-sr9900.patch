@@ -1,0 +1,20 @@
+From: zjzhao-eda <zjzhao@xxxxxxxxx>
+Subject: [PATCH] r8152: add vendor/device ID for CoreChips SR9900
+
+CoreChips SR9900 (0x0fe6:0x9900) 是 USB 2.0 百兆网卡。实测用 r8152 驱动
+可以正常工作，跑满线速（94 Mbps），TCP/UDP 均零丢包，热插拔与长时间
+传输正常（Raspberry Pi 上验证）。
+
+该补丁 2026-06 已提交到 netdev，并被 Ubuntu linux-raspi 收录
+(commit e94c4f7e7fb48be5bd93b27ecda5a3be7a2b62f4)。
+本仓库所用内核 6.18 早于它，所以先自带一份；升到含该补丁的内核后可删除。
+
+--- a/drivers/net/usb/r8152.c
++++ b/drivers/net/usb/r8152.c
+@@ -10058,4 +10058,5 @@ static const struct usb_device_id rtl8152_table[] = {
+ 	{ USB_DEVICE(VENDOR_ID_DLINK,   0xb301) },
+ 	{ USB_DEVICE(VENDOR_ID_DELL,    0xb097) },
+ 	{ USB_DEVICE(VENDOR_ID_ASUS,    0x1976) },
++	{ USB_DEVICE(0x0fe6, 0x9900) },	/* CoreChips SR9900 */
+ 	{}
+ };

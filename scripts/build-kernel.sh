@@ -52,6 +52,31 @@ cp -f "$REPO/dts/"*.dts  arch/arm64/boot/dts/qcom/
 cp -f "$REPO/dts/"*.dtsi arch/arm64/boot/dts/qcom/
 ls -1 "$REPO/dts/"*.dts | while read -r f; do echo "  $(basename "$f")"; done
 
+# ---- 3.5 应用本地补丁 ----
+log "应用本地补丁"
+if [ -d "$REPO/patches" ]; then
+  for pf in "$REPO"/patches/*.patch; do
+    [ -e "$pf" ] || continue
+    echo "  $(basename "$pf")"
+    patch -p1 --forward --batch --fuzz=3 < "$pf" || true
+  done
+fi
+
+# 断言：SR9900 的 USB ID 必须真的进了 r8152 的 ID 表。
+# 补丁如果因为上下文变化没打上，编译照样能过，只是插上 SR9900A 认不到卡 ——
+# 那种失败在 CI 里完全看不出来，所以这里硬检查。
+if ! grep -q '0x0fe6, 0x9900' drivers/net/usb/r8152.c; then
+  echo "  ↳ 补丁没打上，用 sed 兜底插入"
+  sed -i 's|^\t{ USB_DEVICE(VENDOR_ID_ASUS,    0x1976) },$|&\n\t{ USB_DEVICE(0x0fe6, 0x9900) },|' \
+    drivers/net/usb/r8152.c
+fi
+if grep -q '0x0fe6, 0x9900' drivers/net/usb/r8152.c; then
+  echo "  ✓ r8152 已包含 SR9900 (0x0fe6:0x9900)"
+else
+  echo "::error::SR9900 的 USB ID 没能加进 r8152，插上会认不到网卡"
+  exit 1
+fi
+
 # ---- 4. 配置：defconfig + fragment ----
 log "生成内核配置"
 cp -f "$REPO/config/msm8916_defconfig" arch/arm64/configs/
@@ -65,7 +90,8 @@ echo "内核版本: $KREL"
 # 关键项自检：缺了 USB gadget 就等于设备是块砖，早点报错比编完才发现好
 log "配置自检"
 miss=0
-for sym in CONFIG_MODULES CONFIG_EXT4_FS CONFIG_USB_GADGET CONFIG_USB_CONFIGFS CONFIG_DEVTMPFS_MOUNT; do
+for sym in CONFIG_MODULES CONFIG_EXT4_FS CONFIG_USB_GADGET CONFIG_USB_CONFIGFS CONFIG_DEVTMPFS_MOUNT \
+           CONFIG_USB_CHIPIDEA_HOST CONFIG_USB_RTL8152 CONFIG_USB_NET_CDCETHER CONFIG_USB_USBNET; do
   if grep -q "^${sym}=y" .config; then
     echo "  ✓ $sym"
   else
