@@ -68,7 +68,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,dnsmasq,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,dnsmasq,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd"
 
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
@@ -87,19 +87,22 @@ case "$DISTRO" in
 esac
 
 log "bootstrap 完成"
-du -sh "$OUT"
+# mmdebstrap 是以 root 跑的，$OUT 里有一部分目录（etc/ssl/private、var/cache/private、
+# var/log/private 等）连读都不给普通用户。所以从这里往后，凡是碰 $OUT 的命令一律 sudo，
+# 否则 set -e 会在一条无关紧要的命令上把整个 job 干掉 —— #5 就是死在 du 的退出码上。
+sudo du -sh "$OUT" || true
 [ -x "$OUT/bin/bash" ] || { echo "::error::rootfs 里没有 /bin/bash，bootstrap 不完整"; exit 1; }
 
 # ---- 3. 铺内核 ----
 log "安装内核到 rootfs"
 KREL=$(cat "$KERNEL_DIR/kernel-version.txt")
-mkdir -p "$OUT/boot/dtb"
-cp -f "$KERNEL_DIR/Image.gz" "$OUT/boot/Image.gz"
-cp -f "$KERNEL_DIR/dtb/${DTB}.dtb" "$OUT/boot/dtb/"
+sudo mkdir -p "$OUT/boot/dtb"
+sudo cp -f "$KERNEL_DIR/Image.gz" "$OUT/boot/Image.gz"
+sudo cp -f "$KERNEL_DIR/dtb/${DTB}.dtb" "$OUT/boot/dtb/"
 # 全部 dtb 都放进去：同一份 rootfs 可以在多机型间复用，只有 extlinux.conf 指向不同
-cp -f "$KERNEL_DIR/dtb/"*.dtb "$OUT/boot/dtb/"
-cp -a "$KERNEL_DIR/modules/lib/modules/$KREL" "$OUT/lib/modules/"
-echo "  内核 $KREL，dtb $(ls "$OUT/boot/dtb" | wc -l) 份"
+sudo cp -f "$KERNEL_DIR/dtb/"*.dtb "$OUT/boot/dtb/"
+sudo cp -a "$KERNEL_DIR/modules/lib/modules/$KREL" "$OUT/lib/modules/"
+echo "  内核 $KREL，dtb $(sudo ls "$OUT/boot/dtb" | wc -l) 份"
 
 # ---- 4. overlay ----
 log "铺 overlay：common → distro → device"
@@ -173,4 +176,4 @@ sudo rm -rf "$OUT/var/cache/apt/archives/"*.deb "$OUT/tmp/"* "$OUT/var/lib/apt/l
 sudo truncate -s 0 "$OUT/etc/machine-id"
 
 log "rootfs 就绪"
-du -sh "$OUT"
+sudo du -sh "$OUT" || true
