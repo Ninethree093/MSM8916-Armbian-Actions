@@ -1,14 +1,14 @@
 [Unit]
-Description=USB gadget (ECM + RNDIS + ACM)
+Description=USB gadget (RNDIS + ACM)
 DefaultDependencies=no
 After=sysinit.target local-fs.target
 Wants=sysinit.target
+Before=NetworkManager.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/usb-gadget-setup
-# 设备枚举可能慢一点，失败了再试几次
 Restart=on-failure
 RestartSec=2
 

@@ -1,15 +1,16 @@
 #!/bin/bash
-# 通过 configfs 建 USB 复合设备：ECM + RNDIS + ACM。
+# 通过 configfs 建 USB 复合设备：RNDIS + ACM。
 #
-# 为什么两个网卡函数都要：ECM 是 Linux/macOS 原生支持的，Windows 不认；
-# RNDIS 是 Windows 的，Linux 反而要额外驱动。两个都挂上去，插谁都能用。
-# ACM 给一个串口控制台，方便没有网络时救急。
+# 为什么只用 RNDIS（不再挂 ECM）：
+#   社区那份能启动的 Debian13 用的是 usb0 + NetworkManager(method=shared)，
+#   而 usb0 就是 RNDIS 网卡。挂两个网卡函数会让 netdev 变成 usb0/usb1，
+#   还得为两个接口各配一套 IP 和 DHCP，多出来的复杂度换不来实际收益。
+#   ACM 保留：插上电脑会多一个串口设备，没有网络时可当控制台救急。
 set -eu
 
 G=/sys/kernel/config/usb_gadget/g1
 [ -d /sys/kernel/config/usb_gadget ] || { echo "configfs 没挂载或内核不支持 gadget"; exit 1; }
 
-# 已经配好了就只做网络部分（比如 systemd 重启服务时）
 if [ ! -d "$G" ]; then
   mkdir -p "$G"
   echo 0x1d6b > "$G/idVendor"      # Linux Foundation
@@ -18,47 +19,42 @@ if [ ! -d "$G" ]; then
   echo 0x0200 > "$G/bcdUSB"
 
   mkdir -p "$G/strings/0x409"
-  echo "msm8916-armbian"  > "$G/strings/0x409/serialnumber"
-  echo "Ninethree"        > "$G/strings/0x409/manufacturer"
-  echo "MSM8916 Armbian"  > "$G/strings/0x409/product"
+  echo "msm8916-armbian"   > "$G/strings/0x409/serialnumber"
+  echo "Ninethree"         > "$G/strings/0x409/manufacturer"
+  echo "MSM8916 Armbian"   > "$G/strings/0x409/product"
 
   mkdir -p "$G/configs/c.1/strings/0x409"
-  echo "ECM+RNDIS+ACM" > "$G/configs/c.1/strings/0x409/configuration"
+  echo "RNDIS+ACM" > "$G/configs/c.1/strings/0x409/configuration"
   echo 250 > "$G/configs/c.1/MaxPower"
 
   mkdir -p "$G/functions/acm.usb0"
-  mkdir -p "$G/functions/ecm.usb0"
   mkdir -p "$G/functions/rndis.usb0"
-  # RNDIS 在 Windows 上要认成网卡，需要这两个描述
-  echo "RNDIS" > "$G/functions/rndis.usb0/os_desc/interface.rndis/compatible_id"  2>/dev/null || true
+  # Windows 要认成网卡，得给 RNDIS 的 os_desc 打上这两个 ID
+  echo "RNDIS"   > "$G/functions/rndis.usb0/os_desc/interface.rndis/compatible_id"      2>/dev/null || true
   echo "5162001" > "$G/functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id" 2>/dev/null || true
 
   ln -sf "$G/functions/acm.usb0"   "$G/configs/c.1/"
-  ln -sf "$G/functions/ecm.usb0"   "$G/configs/c.1/"
   ln -sf "$G/functions/rndis.usb0" "$G/configs/c.1/"
 
   UDC=$(ls /sys/class/udc 2>/dev/null | head -1 || true)
   if [ -z "$UDC" ]; then
-    echo "没有可用的 UDC（USB 控制器没起来），跳过"
+    echo "没有可用的 UDC（USB 控制器没起来）"
     exit 0
   fi
   echo "$UDC" > "$G/UDC"
 fi
 
-# 等网卡节点出现，然后给固定 IP。宿主侧由 dnsmasq 发 DHCP。
+# 这里不再配 IP：NetworkManager 的 usb.nmconnection 用 method=shared，
+# 会自己设 192.168.68.1/24 并起 DHCP/NAT。这里只确保接口是 up 的。
 for i in $(seq 1 20); do
-  IFACES=$(ls /sys/class/net | grep -E '^usb[0-9]+$' || true)
-  [ -n "$IFACES" ] && break
+  IF=$(ls /sys/class/net | grep -E '^usb[0-9]+$' | head -1 || true)
+  [ -n "$IF" ] && break
   sleep 0.5
 done
-IFACES=$(ls /sys/class/net | grep -E '^usb[0-9]+$' || true)
-if [ -z "$IFACES" ]; then
-  echo "gadget 网卡没出现，跳过 IP 配置"
-  exit 0
+IF=$(ls /sys/class/net | grep -E '^usb[0-9]+$' | head -1 || true)
+if [ -n "$IF" ]; then
+  ip link set "$IF" up || true
+  echo "USB 网卡: $IF（IP 由 NetworkManager 配成 192.168.68.1）"
+else
+  echo "gadget 网卡还没出现，交给 NetworkManager 后续接管"
 fi
-
-for i in $IFACES; do
-  ip link set "$i" up || true
-  ip addr replace 192.168.68.1/24 dev "$i" || true
-done
-echo "USB 网卡: $(echo $IFACES | tr '\n' ' ')  → 192.168.68.1"

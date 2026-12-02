@@ -1,0 +1,18 @@
+# USB 网卡（RNDIS，宿主看到的 usb0）—— 照抄社区那份能用的 Debian13 的做法：
+# 用 NetworkManager 的 method=shared，由 NM 自己起 DHCP 和 NAT，
+# 不需要单独的 dnsmasq 服务，少一个失败点。
+[connection]
+id=usb
+uuid=8f3c1d2e-4a5b-4c6d-8e9f-0a1b2c3d4e5f
+type=ethernet
+interface-name=usb0
+
+[ethernet]
+
+[ipv4]
+address1=192.168.68.1/24
+method=shared
+
+[ipv6]
+addr-gen-mode=stable-privacy
+method=ignore

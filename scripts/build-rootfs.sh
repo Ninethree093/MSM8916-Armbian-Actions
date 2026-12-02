@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,dnsmasq,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base"
 
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
@@ -164,15 +164,46 @@ done
 
 # USB gadget 开机自启
 systemctl enable usb-gadget.service >/dev/null 2>&1 || true
-systemctl enable dnsmasq-usb.service >/dev/null 2>&1 || true
+# 网络交给 NetworkManager：usb.nmconnection 用 method=shared，
+# 自己设 192.168.68.1/24 并起 DHCP/NAT（与社区那份能用的镜像同一套做法）
+systemctl enable NetworkManager.service >/dev/null 2>&1 || true
+systemctl disable systemd-networkd.service >/dev/null 2>&1 || true
 systemctl enable getty@ttyMSM0.service >/dev/null 2>&1 || true
+
+# ---- 构建标识（署名 Ninethree）----
+cat > /etc/issue <<ISSUE
+MSM8916 Armbian (Ninethree) \\n \\l
+ISSUE
+
+cat > /etc/motd <<MOTD
+
+  MSM8916 Armbian   ·   Ninethree 构建
+  ==================================================
+
+  设备      : $BOARD
+  内核      : $KREL
+  登录      : root（首次登录后请改密码） 或 user
+
+  USB 网卡   : 192.168.68.1（DHCP 自动分配 .10~.100）
+               插上电脑约 30 秒后出现，直接 ssh root@192.168.68.1
+
+  换机型     : 改 /boot/extlinux/extlinux.conf 的 DEVICETREE 行
+               8 份机型 dtb 都在 /boot/dtb/
+
+MOTD
+
+# os-release 里标注构建者（不动 PRETTY_NAME，避免影响 apt）
+grep -q '^BUILD_BY=' /etc/os-release 2>/dev/null \
+  || echo 'BUILD_BY="Ninethree"' >> /etc/os-release
+printf 'IMAGE_ID="msm8916-armbian"\nIMAGE_VERSION="%s"\n' "$KREL" \
+  >> /etc/os-release 2>/dev/null || true
 
 # fstab：根分区用 UUID，M1 不挂其他分区
 printf '# <file system>  <mount point>  <type>  <options>  <dump>  <pass>\n' > /etc/fstab
 CHROOT
 
 sudo cp /tmp/setup-chroot.sh "$OUT/tmp/setup-chroot.sh"
-sudo chroot "$OUT" /bin/bash -c "BOARD='$BOARD' bash /tmp/setup-chroot.sh"
+sudo chroot "$OUT" /bin/bash -c "BOARD='$BOARD' KREL='$KREL' bash /tmp/setup-chroot.sh"
 sudo rm -f "$OUT/tmp/setup-chroot.sh"
 
 # initramfs 不是可选项：root=UUID= 这种写法内核不认

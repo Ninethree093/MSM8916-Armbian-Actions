@@ -252,9 +252,9 @@ jobs:
         uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd  # v1.21.0
         with:
           tag: MSM8916-Armbian-${{ github.run_number }}
-          name: MSM8916 Armbian 构建 #${{ github.run_number }}
+          name: MSM8916 Armbian · Ninethree 构建 #${{ github.run_number }}
           body: |
-            MSM8916 系列的 Debian / Ubuntu 服务器镜像。
+            MSM8916 系列的 Debian / Ubuntu 服务器镜像 · **Ninethree** 构建。
 
             - 内核：mainline ${{ inputs.kver_major }}.x（kernel.org 官方源码 + 本仓库自维护的 8 份设备树）
             - 发行版：${{ inputs.distro }}

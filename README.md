@@ -90,6 +90,23 @@ ssh root@192.168.68.1      # root/1234，或 user/1（有 sudo）
 `root=` 用的是**文件系统 UUID**，不是 `/dev/mmcblk0pN`——各机型的 GPT 分区号并不统一，
 硬编码分区号会把镜像绑死在某一份 GPT 上。
 
+## 网络与标识
+
+USB 网卡由 **NetworkManager** 的 `method=shared` 接管（`usb.nmconnection`）：
+设备侧 192.168.68.1/24，NM 自己起 DHCP 和 NAT。这与社区那份能用的 Debian13
+镜像做法一致，比手配 IP + 单独跑 dnsmasq 少一个服务、少一个失败点。
+
+USB gadget 只挂 **RNDIS + ACM**：RNDIS 让宿主看到 usb0，ACM 留一个串口当控制台救急。
+
+镜像里带构建者署名：
+
+| 位置 | 内容 |
+| --- | --- |
+| `/etc/issue`、`/etc/motd` | 登录时显示「MSM8916 Armbian · Ninethree 构建」 |
+| `/etc/os-release` | `BUILD_BY="Ninethree"`、`IMAGE_ID`、`IMAGE_VERSION` |
+| USB 设备描述符 | manufacturer = `Ninethree` |
+| Release 标题与 `INFO.txt` | 均标注入构建者 |
+
 ## 当前状态
 
 **M1 阶段，尚未实机验证。** 这条链里最不确定的是「x86 上跨架构 bootstrap + chroot 配置」，

@@ -122,8 +122,9 @@ zstd -q -10 -T0 --rm "$IMG" -o "${IMG}.zst"
 
 # ---- 7. 说明文件 ----
 cat > "$OUT/${NAME}.INFO.txt" <<EOF
-MSM8916 Armbian 镜像
+MSM8916 Armbian 镜像   ·   Ninethree 构建
 ================================================
+构建者        : Ninethree
 发行版        : ${DISTRO} ${SUITE}
 机型          : ${BOARD}
 设备树        : ${DTB}.dtb
