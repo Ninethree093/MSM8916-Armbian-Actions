@@ -119,6 +119,16 @@ jobs:
           chmod +x scripts/*.sh
           ./scripts/build-kernel.sh
 
+      - name: 留一份最终内核配置
+        run: |
+          # 配置是本项目最大的未知数（defconfig 来自 msm8916-mainline 7.0，
+          # 用 olddefconfig 收敛到 6.18，被丢掉了哪些符号看不出来）。
+          # 把最终 .config 放进产物，出问题时能直接比对。
+          find work/kernel -maxdepth 3 -name .config -path "*/linux-*/*" | head -1 | while read -r c; do
+            cp "$c" out/kernel/kernel-dotconfig || true
+            echo "已保存 $(basename "$(dirname "$c")") 的 .config"
+          done
+
       - name: 上传内核产物
         uses: actions/upload-artifact@v4
         with:

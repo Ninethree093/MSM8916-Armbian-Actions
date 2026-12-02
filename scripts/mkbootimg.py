@@ -19,12 +19,23 @@ import sys
 PAGE = 2048
 MAGIC = b'ANDROID!'
 
-# arm64 常用装载地址。lk2nd/LK 主要用 kernel_addr 和 tags_addr，
-# arm64 不使用 ATAGS，tags_addr 实际不起作用，给个常规值即可。
-KERNEL_ADDR = 0x80008000
-RAMDISK_ADDR = 0x81000000
-SECOND_ADDR = 0x80F00000
-TAGS_ADDR = 0x80000100
+# 装载地址必须与「实机验证能启动」的那份镜像一致。
+#
+# OpenWrt 的 Build/aboot-img 调用 mkbootimg 时**没有传任何地址参数**，
+# 所以那些值就是 mkbootimg 的默认值：
+#     base          = 0x10000000
+#     kernel_offset = 0x00008000  -> kernel_addr = 0x10008000
+#     tags_offset   = 0x00000100  -> tags_addr   = 0x10000100
+#     ramdisk/second 无 ramdisk 时为 0
+#
+# 之前这里填 0x80008000 是照着「msm8916 DRAM 从 0x80000000 开始」猜的，
+# 与验证过的镜像不一致 —— 而 boot.img 是唯一没在实机验证过的环节，
+# 不该在这种地方引入差异。
+BASE = 0x10000000
+KERNEL_ADDR = BASE + 0x00008000
+TAGS_ADDR = BASE + 0x00000100
+RAMDISK_ADDR = 0
+SECOND_ADDR = 0
 
 
 def pad(data, page=PAGE):

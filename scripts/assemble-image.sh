@@ -44,7 +44,7 @@ TIMEOUT 10
 LABEL msm8916
     LINUX /boot/Image.gz
     DEVICETREE /boot/dtb/${DTB}.dtb
-    APPEND root=UUID=${UUID} rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8 loglevel=4
+    APPEND earlycon console=tty0 root=UUID=${UUID} rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8 loglevel=4
 EOF
 sudo chmod 644 "$ROOTFS/boot/extlinux/extlinux.conf"
 
@@ -91,7 +91,7 @@ done
 # 但 lk2nd 对 extlinux 的支持我们没在真机验证过，所以再给一个传统
 # Android boot image：lk2nd 可以直接按它引导内核，两条路都留着。
 # 造不出来不算失败（只告警），不能让一个可选的备用产物挡住整个发布。
-CMDLINE="root=UUID=${UUID} rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"
+CMDLINE="earlycon console=tty0 root=UUID=${UUID} rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"
 BOOTIMG="$OUT/boot-${NAME}.img"
 # 配方照搬 OpenWrt 那边验证过的做法（target/linux/msm89xx/image/Makefile）：
 #   KERNEL = kernel-bin | gzip | append-dtb | aboot-img
