@@ -22,6 +22,7 @@ DISTRO="${DISTRO:-debian}"
 SUITE="${SUITE:?需要 SUITE}"
 KERNEL_DIR="${KERNEL_DIR:-}"
 OUT="${OUT:-$PWD/out/image}"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
 log() { printf '\n=== %s ===\n' "$*"; }
 mkdir -p "$OUT"
@@ -65,7 +66,8 @@ if [ -z "$BYTES" ]; then
 fi
 BLOCKS=$(( BYTES / 4096 ))
 BLOCKS=$(( BLOCKS + BLOCKS * 15 / 100 + 16384 ))
-IMG="$OUT/${NAME}.img"
+# 命名成 rootfs-/boot- 一对，产物列表里一眼能看出哪个刷哪里
+IMG="$OUT/rootfs-${NAME}.img"
 log "rootfs $(numfmt --to=iec "$BYTES") → 镜像 $(( BLOCKS * 4096 / 1048576 )) MB"
 
 # ---- 4. 造 ext4 ----
@@ -90,31 +92,22 @@ done
 # Android boot image：lk2nd 可以直接按它引导内核，两条路都留着。
 # 造不出来不算失败（只告警），不能让一个可选的备用产物挡住整个发布。
 CMDLINE="root=UUID=${UUID} rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"
-BOOTIMG="$OUT/boot-${BOARD}.img"
-if command -v abootimg >/dev/null 2>&1; then
-  # 不吞输出：abootimg 可能返回 0 却不生成文件（#9 就是这样），
-  # 把它的原话记下来，否则下次还是瞎猜。
-  set +e
-  aboot_out=$(sudo abootimg --create "$BOOTIMG" -k "$KERNEL_DIR/Image.gz" -c "$CMDLINE" 2>&1)
-  aboot_rc=$?
-  set -e
-  if [ "$aboot_rc" -eq 0 ] && [ -f "$BOOTIMG" ]; then
-    sudo chown "$(id -u):$(id -g)" "$BOOTIMG"
-    echo "  ✓ boot-${BOARD}.img  $(stat -c %s "$BOOTIMG") 字节（内核 + cmdline）"
-    echo "    注意：这份 boot.img 不含设备树，靠 lk2nd 自己带 dtb"
-  else
-    echo "::warning::abootimg 没生成 boot.img（返回码 $aboot_rc），只发布 rootfs 镜像"
-    echo "  abootimg 输出：${aboot_out:-（空）}"
-    rm -f "$BOOTIMG"
-  fi
-else
-  echo "::warning::环境里没有 abootimg，跳过 boot.img"
+BOOTIMG="$OUT/boot-${NAME}.img"
+# 配方照搬 OpenWrt 那边验证过的做法（target/linux/msm89xx/image/Makefile）：
+#   KERNEL = kernel-bin | gzip | append-dtb | aboot-img
+# 也就是 Image.gz 后面直接拼上 dtb，再用 mkbootimg 包一层，无 ramdisk。
+# 自己写生成器而不用 abootimg：见 scripts/mkbootimg.py 开头的原因说明。
+if ! python3 "$REPO/scripts/mkbootimg.py" \
+      "$KERNEL_DIR/Image.gz" "$KERNEL_DIR/dtb/${DTB}.dtb" \
+      "$CMDLINE" "$BOARD" "$BOOTIMG"; then
+  echo "::error::boot.img 生成失败"
+  exit 1
 fi
 
 # ---- 6. 压缩 + 校验 ----
 log "压缩"
 zstd -q -10 -T0 --rm "$IMG" -o "${IMG}.zst"
-( cd "$OUT" && sha256sum "${NAME}.img.zst" > "${NAME}.img.zst.sha256" )
+( cd "$OUT" && sha256sum "rootfs-${NAME}.img.zst" > "rootfs-${NAME}.img.zst.sha256" )
 
 # ---- 7. 说明文件 ----
 cat > "$OUT/${NAME}.INFO.txt" <<EOF
@@ -131,15 +124,18 @@ rootfs UUID   : ${UUID}
 ------------------------------------------------
 1. 先刷引导器（只需一次）：
      fastboot flash boot lk2nd.img
-2. 刷本镜像到 rootfs 分区：
-     fastboot flash rootfs ${NAME}.img.zst   # 先 zstd -d 解开
+2. 刷根文件系统（先 zstd -d 解开）：
+     fastboot flash rootfs rootfs-${NAME}.img
 3. 重启后约 30 秒，电脑上会出现一块新网卡，
    设备地址 192.168.68.1，DHCP 会给你 192.168.68.x
 
-备用引导方式（如果 lk2nd 没能从 rootfs 里读到 extlinux.conf）：
-     fastboot flash boot boot-${BOARD}.img
-  这个 boot.img 是标准 Android boot image，含内核和 root= 命令行，
-  不含设备树（由 lk2nd 提供）。
+刷 boot.img（内核 + 设备树 + 命令行，Android boot image 格式）：
+     fastboot flash boot boot-${NAME}.img
+
+  两种引导方式二选一或都刷：
+  - boot.img：内核与 dtb 都在里面，lk2nd 按 Android boot image 引导
+  - extlinux.conf：内核在 rootfs 的 /boot，lk2nd 读配置加载
+  用 boot.img 时 root= 命令行已内嵌，与 extlinux.conf 里的 UUID 一致。
 
 默认账号：root / 1234，user / 1（user 有 sudo）。首次登录后请立即修改。
 

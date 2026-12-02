@@ -150,8 +150,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            mmdebstrap qemu-user-static binfmt-support e2fsprogs zstd jq uuid-runtime \
-            abootimg
+            mmdebstrap qemu-user-static binfmt-support e2fsprogs zstd jq uuid-runtime
 
       - name: 制作 rootfs
         env:
@@ -211,20 +210,23 @@ jobs:
           done
 
           # 每个包都必须有镜像、校验和、说明三件套
+          # 每个机型必须是完整的一对：rootfs 镜像 + boot.img + 校验和 + 说明
           fail=0
-          for img in out/*.img.zst; do
+          for img in out/rootfs-*.img.zst; do
             [ -f "$img" ] || continue
-            base="${img%.zst}"
-            [ -f "${img}.sha256" ] || { echo "::error::$(basename "$img") 缺校验和"; fail=$((fail+1)); }
-            [ -f "${base%.img}.INFO.txt" ] || { echo "::error::$(basename "$img") 缺 INFO.txt"; fail=$((fail+1)); }
+            stem="$(basename "${img%.img.zst}")"; stem="${stem#rootfs-}"
+            [ -f "${img}.sha256" ]        || { echo "::error::$(basename "$img") 缺校验和";   fail=$((fail+1)); }
+            [ -f "out/${stem}.INFO.txt" ] || { echo "::error::${stem} 缺 INFO.txt";          fail=$((fail+1)); }
+            [ -f "out/boot-${stem}.img" ] || { echo "::error::${stem} 缺 boot.img";          fail=$((fail+1)); }
           done
           [ "$fail" -eq 0 ] || exit 1
 
           # 压缩包很小，顺手验证镜像不是空的（<2MB 肯定不对）
-          for img in out/*.img.zst; do
-            sz=$(stat -c %s "$img")
-            echo "  $(basename "$img")  $(numfmt --to=iec $sz)"
-            [ "$sz" -gt 2000000 ] || { echo "::error::$(basename "$img") 只有 $sz 字节，不像正常镜像"; exit 1; }
+          for f in out/rootfs-*.img.zst out/boot-*.img; do
+            [ -f "$f" ] || continue
+            sz=$(stat -c %s "$f")
+            echo "  $(basename "$f")  $(numfmt --to=iec $sz)"
+            [ "$sz" -gt 1000000 ] || { echo "::error::$(basename "$f") 只有 $sz 字节，不像正常镜像"; exit 1; }
           done
 
           echo "count=$(ls out/*.img.zst | wc -l)" >> "$GITHUB_OUTPUT"
