@@ -79,13 +79,35 @@ done
 log "编译 Image.gz + modules"
 make -j"$(nproc)" ARCH=$ARCH CROSS_COMPILE=$CROSS Image.gz modules
 
-log "编译 DTB（只编设备表里用到的）"
+log "登记并编译 DTB"
 mkdir -p "$OUT/dtb"
-cut -d'|' -f4 "$REPO/config/devices.conf" | sed 's/^ *//; s/ *$//' | grep -v '^#' | grep -v '^$' | sort -u > "$WORK/dtb-list.txt"
+# 先把设备表里第 4 列取出来。注意顺序：**先滤掉注释行再取列**，
+# 否则表头注释里的 "dtb" 会被当成机型名，去编一个不存在的 dtb.dtb。
+grep -v '^[[:space:]]*#' "$REPO/config/devices.conf" \
+  | grep -v '^[[:space:]]*$' \
+  | cut -d'|' -f4 | sed 's/^ *//; s/ *$//' | sort -u > "$WORK/dtb-list.txt"
+echo "需要 $(wc -l < "$WORK/dtb-list.txt") 份 dtb: $(tr '\n' ' ' < "$WORK/dtb-list.txt")"
+
+# 光把 .dts 拷进目录不会被打包，必须登记到 qcom/Makefile 的 dtb-y 里。
+# 这些 dts 里有一部分上游 6.12 还没有，所以无论有没有都要登记一次
+# （重复登记同一个 dtb 是无害的，make 只会编一次）。
+QMK=arch/arm64/boot/dts/qcom/Makefile
+for d in $(cat "$WORK/dtb-list.txt"); do
+  grep -q "\b${d}\.dtb\b" "$QMK" || echo "dtb-\$(CONFIG_ARCH_QCOM) += ${d}.dtb" >> "$QMK"
+done
+
+# 直接 make dtbs：CONFIG_ARCH_QCOM=y 会带上整个 qcom 目录，
+# 比逐个指定目标可靠（单个 dtb 目标的路径解析在不同版本上不一致）。
+make -j"$(nproc)" ARCH=$ARCH CROSS_COMPILE=$CROSS dtbs
+
 while read -r d; do
-  make -j"$(nproc)" ARCH=$ARCH CROSS_COMPILE=$CROSS "arch/arm64/boot/dts/qcom/${d}.dtb"
-  cp -f "arch/arm64/boot/dts/qcom/${d}.dtb" "$OUT/dtb/"
-  echo "  ✓ ${d}.dtb  $(stat -c %s "arch/arm64/boot/dts/qcom/${d}.dtb") 字节"
+  src="arch/arm64/boot/dts/qcom/${d}.dtb"
+  if [ ! -f "$src" ]; then
+    echo "::error::${d}.dtb 没有生成"
+    exit 1
+  fi
+  cp -f "$src" "$OUT/dtb/"
+  echo "  ✓ ${d}.dtb  $(stat -c %s "$src") 字节"
 done < "$WORK/dtb-list.txt"
 
 # ---- 6. 收集产物 ----
