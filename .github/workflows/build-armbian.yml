@@ -227,8 +227,10 @@ jobs:
           done
 
           echo "count=$(ls out/*.img.zst | wc -l)" >> "$GITHUB_OUTPUT"
+          # 注意路径：重定向在子 shell 里执行，文件落在 out/ 下，
+          # 外面 cat 要写 out/ALL-SHA256SUMS（#7 就是漏了这个前缀）
           ( cd out && sha256sum *.img.zst *.INFO.txt > ALL-SHA256SUMS )
-          cat ALL-SHA256SUMS
+          cat out/ALL-SHA256SUMS
 
       - name: 发布
         if: steps.pack.outputs.count != '0'
