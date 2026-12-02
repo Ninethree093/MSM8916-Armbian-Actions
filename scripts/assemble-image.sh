@@ -113,8 +113,8 @@ rootfs UUID   : ${UUID}
 
 注意事项
 ------------------------------------------------
-- 本镜像只包含 ${BOARD} 的设备树（其余机型的 dtb 也在 /boot/dtb 里，
-  改 /boot/extlinux/extlinux.conf 的 DEVICETREE 行即可换机型）
+- 默认设备树是 ${DTB}.dtb。/boot/dtb 里同时带了设备表里全部 8 份机型 dtb，
+  换机型只需改 /boot/extlinux/extlinux.conf 里 DEVICETREE 那一行，不必重刷镜像
 - root= 用的是文件系统 UUID，与设备上的 GPT 分区号无关
 - 校验：sha256sum -c ${NAME}.img.zst.sha256
 EOF
