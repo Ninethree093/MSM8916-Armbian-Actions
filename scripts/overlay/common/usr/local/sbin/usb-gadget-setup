@@ -39,8 +39,12 @@ if [ ! -d "$G" ]; then
   echo "RNDIS"   > "$G/functions/rndis.usb0/os_desc/interface.rndis/compatible_id"      2>/dev/null || true
   echo "5162001" > "$G/functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id" 2>/dev/null || true
 
-  ln -sf "$G/functions/acm.usb0"   "$G/configs/c.1/"
+  # 顺序有意义：configfs 里**先挂的函数占用靠前的接口号**。
+  # RNDIS 必须排第一，否则它的控制接口被挤到 MI_01 之后，Windows 只会把
+  # 数据接口识别成独立设备（实例 ID 是 MI_02），拿不到控制接口，
+  # 表现为驱动装上了但「该设备无法启动 (Code 10)」。
   ln -sf "$G/functions/rndis.usb0" "$G/configs/c.1/"
+  ln -sf "$G/functions/acm.usb0"   "$G/configs/c.1/"
 
   # Windows 只有在提供 MS OS 描述符时才会自动给 RNDIS 接口加载驱动。
   # 只写 compatible_id 不够 —— 必须把 os_desc/use 打开、给出 b_vendor_code
@@ -58,6 +62,12 @@ if [ ! -d "$G" ]; then
     exit 0
   fi
   echo "$UDC" > "$G/UDC"
+  # 校验真的绑上了。之前手工解绑 UDC 后没能重绑，gadget 直接消失、
+  # 连 ACM 串口一起没了，远程就再也进不去。
+  sleep 1
+  if [ -z "$(cat "$G/UDC" 2>/dev/null)" ]; then
+    echo "::warning::UDC 没绑上，USB 口现在没有 gadget（串口也会一起消失）"
+  fi
   echo "  os_desc: use=$(cat "$G/os_desc/use" 2>/dev/null || echo -) " \
        "vendor_code=$(cat "$G/os_desc/b_vendor_code" 2>/dev/null || echo -) " \
        "sign=$(cat "$G/os_desc/qw_sign" 2>/dev/null || echo -)"
