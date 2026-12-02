@@ -164,8 +164,14 @@ for d in "$REPO/scripts/overlay/common" "$REPO/scripts/overlay/distro/$SUITE" "$
   fi
 done
 
-# NetworkManager 要求 system-connections 下的文件权限为 0600，
-# 否则会以 "insufficient permissions" 为由跳过整个连接配置。
+# overlay 是用 cp -a 拷进去的，会把 CI runner 的 uid（1001）一起带过来。
+# 问题有两个：
+#   1) NetworkManager 对 system-connections 下的文件不仅要求 0600，
+#      还要求**属主是 root**，否则日志里报 "File owner (1001) is insecure"
+#      并整份跳过 —— 表现就是 usb0 没有 IP、nmcli 里根本看不到这个连接
+#   2) 其他 overlay 文件（systemd unit、脚本）归属 1001 也不规范
+# 所以统一 chown 回 root，再单独设权限。
+sudo chown -R root:root "$OUT/etc" "$OUT/usr/local" 2>/dev/null || true
 sudo chmod 600 "$OUT"/etc/NetworkManager/system-connections/*.nmconnection 2>/dev/null || true
 
 # ---- 5. chroot 配置 ----

@@ -1,0 +1,10 @@
+# NetworkManager 自带的 85-nm-unmanaged.rules 里有一条：
+#   ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}="1"
+# 它把**所有** USB gadget 网卡标记为「不托管」（NM 假设这类网卡由 gadget
+# 工具自己管）。结果就是 usb0 一直是 unmanaged：
+#   ip 上有 usb0 且 UP，但没有 IPv4，nmcli device status 显示 unmanaged，
+#   nmcli device show usb0 的 REASON 是 77 "unmanaged via udev rule"。
+#
+# 这条规则在本目录以更高序号重跑，把 NM_UNMANAGED 清空，让 NM 接管 usb0。
+# 编号必须大于 85 才会覆盖。
+ACTION!="remove", SUBSYSTEM=="net", ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}=""
