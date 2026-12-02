@@ -46,6 +46,25 @@ fi
 [ -d "linux-${VER}" ] || tar -xf "$TARBALL"
 cd "linux-${VER}"
 
+# ---- 2.5 DTS 语法预检 ----
+# dtc 的块注释里只要出现 */ 就会提前闭合，后面的内容变成裸 token 直接语法错误。
+# 这种错要等整个内核编到 dtbs 才暴露（#17 就是），所以先数一遍开闭数量。
+log "DTS 注释配对预检"
+python3 - "$REPO/dts" <<'PYCHK'
+import sys, pathlib
+bad = []
+for f in sorted(pathlib.Path(sys.argv[1]).glob('*.ds*')):
+    s = f.read_text(encoding='utf-8', errors='replace')
+    o, c = s.count('/*'), s.count('*/')
+    if o != c:
+        bad.append((f.name, o, c))
+for n, o, c in bad:
+    print('  ✗ %-36s /* %d 个, */ %d 个' % (n, o, c))
+if bad:
+    raise SystemExit('块注释开闭不配对 —— 多半是注释正文里写了 */')
+print('  ✓ %d 个文件注释配对正常' % len(list(pathlib.Path(sys.argv[1]).glob('*.ds*'))))
+PYCHK
+
 # ---- 3. 铺自维护 DTS ----
 log "覆盖 DTS"
 cp -f "$REPO/dts/"*.dts  arch/arm64/boot/dts/qcom/
