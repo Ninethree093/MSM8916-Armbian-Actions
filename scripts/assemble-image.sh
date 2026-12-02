@@ -47,15 +47,28 @@ LABEL msm8916
 EOF
 sudo chmod 644 "$ROOTFS/boot/extlinux/extlinux.conf"
 
-# ---- 2. 算镜像大小 ----
+# ---- 2. 前置检查：rootfs 里不能有残留挂载 ----
+# 如果 /proc、/sys、/dev 还挂着，du 会在一堆瞬时文件上报错，
+# 更严重的是 mke2fs -d 会把活着的 /proc 内容当普通文件拷进镜像。
+if grep -q " $ROOTFS/" /proc/mounts; then
+  echo "::error::rootfs 里还有挂载点未卸载，先卸载再打包："
+  grep " $ROOTFS/" /proc/mounts | sed 's/^/  /'
+  exit 1
+fi
+
+# ---- 3. 算镜像大小 ----
 # 留 15% 余量 + 64 MB 给 ext4 的日志和元数据；太小会在首次启动写盘时出错
-BYTES=$(sudo du -sb "$ROOTFS" | cut -f1)
+BYTES=$(sudo du -sb --exclude=proc --exclude=sys --exclude=dev "$ROOTFS" 2>/dev/null | cut -f1)
+if [ -z "$BYTES" ]; then
+  echo "::error::算不出 rootfs 大小"
+  exit 1
+fi
 BLOCKS=$(( BYTES / 4096 ))
 BLOCKS=$(( BLOCKS + BLOCKS * 15 / 100 + 16384 ))
 IMG="$OUT/${NAME}.img"
 log "rootfs $(numfmt --to=iec "$BYTES") → 镜像 $(( BLOCKS * 4096 / 1048576 )) MB"
 
-# ---- 3. 造 ext4 ----
+# ---- 4. 造 ext4 ----
 rm -f "$IMG"
 sudo mke2fs -q -t ext4 -F -b 4096 -L rootfs -U "$UUID" -d "$ROOTFS" "$IMG" "$BLOCKS"
 sudo chown "$(id -u):$(id -g)" "$IMG"
@@ -71,12 +84,12 @@ for p in boot/Image.gz "boot/dtb/${DTB}.dtb" boot/extlinux/extlinux.conf; do
   fi
 done
 
-# ---- 4. 压缩 + 校验 ----
+# ---- 5. 压缩 + 校验 ----
 log "压缩"
 zstd -q -10 -T0 --rm "$IMG" -o "${IMG}.zst"
 ( cd "$OUT" && sha256sum "${NAME}.img.zst" > "${NAME}.img.zst.sha256" )
 
-# ---- 5. 说明文件 ----
+# ---- 6. 说明文件 ----
 cat > "$OUT/${NAME}.INFO.txt" <<EOF
 MSM8916 Armbian 镜像
 ================================================

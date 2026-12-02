@@ -29,9 +29,23 @@ WITH_INITRAMFS="${WITH_INITRAMFS:-false}"
 log() { printf '\n=== %s ===\n' "$*"; }
 trap 'cleanup' EXIT
 cleanup() {
+  set +e
+  # 顺序要紧：/dev/pts 必须先于 /dev 卸载
   for m in dev/pts dev proc sys; do
-    mountpoint -q "$OUT/$m" 2>/dev/null && umount -l "$OUT/$m" || true
+    t="$OUT/$m"
+    mountpoint -q "$t" 2>/dev/null || continue
+    # 必须 sudo：挂载是 sudo mount 建的，普通用户 umount 会 EPERM。
+    # #6 就是这么留下 /proc 没卸掉的，然后 du 在 /proc/<pid>/fd 上炸了。
+    sudo umount "$t" 2>/dev/null || sudo umount -l "$t" 2>/dev/null
   done
+  # 兜底：还挂着就明确喊出来。否则要等到 assemble 阶段 du 报一串
+  # "cannot access .../proc/xxxx/fd/4" 才知道，而且那时候如果直接 mke2fs -d，
+  # 会把活着的 /proc 内容往镜像里拷。
+  if grep -q " $OUT/" /proc/mounts; then
+    echo "::warning::rootfs 里仍有挂载点未卸载："
+    grep " $OUT/" /proc/mounts | sed 's/^/  /'
+  fi
+  set -e
 }
 
 # ---- 1. 依赖与 binfmt ----
