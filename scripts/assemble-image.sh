@@ -97,9 +97,20 @@ BOOTIMG="$OUT/boot-${NAME}.img"
 #   KERNEL = kernel-bin | gzip | append-dtb | aboot-img
 # 也就是 Image.gz 后面直接拼上 dtb，再用 mkbootimg 包一层，无 ramdisk。
 # 自己写生成器而不用 abootimg：见 scripts/mkbootimg.py 开头的原因说明。
+# initramfs 必须有：root=UUID= 要靠它解析
+INITRD="$ROOTFS/boot/initrd.img-${KREL}"
+if sudo test -f "$INITRD"; then
+  # 直接用 rootfs 里的那份，不往产物目录拷 —— 否则会被当成发布附件上传
+  INITRD_ARG="$INITRD"
+  echo "  initramfs: $(sudo stat -c %s "$INITRD_ARG") 字节"
+else
+  echo "::error::找不到 $INITRD —— 没有 initramfs 的话 root=UUID= 挂不上根"
+  exit 1
+fi
+
 if ! python3 "$REPO/scripts/mkbootimg.py" \
       "$KERNEL_DIR/Image.gz" "$KERNEL_DIR/dtb/${DTB}.dtb" \
-      "$CMDLINE" "$BOARD" "$BOOTIMG"; then
+      "$CMDLINE" "$BOARD" "$BOOTIMG" "$INITRD_ARG"; then
   echo "::error::boot.img 生成失败"
   exit 1
 fi

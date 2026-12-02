@@ -24,7 +24,7 @@ DTB="${DTB:?需要 DTB}"
 KERNEL_DIR="${KERNEL_DIR:?需要 KERNEL_DIR}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${OUT:-$PWD/out/rootfs}"
-WITH_INITRAMFS="${WITH_INITRAMFS:-false}"
+WITH_INITRAMFS="${WITH_INITRAMFS:-true}"
 
 log() { printf '\n=== %s ===\n' "$*"; }
 trap 'cleanup' EXIT
@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,dnsmasq,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,dnsmasq,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools"
 
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
@@ -175,11 +175,25 @@ sudo cp /tmp/setup-chroot.sh "$OUT/tmp/setup-chroot.sh"
 sudo chroot "$OUT" /bin/bash -c "BOARD='$BOARD' bash /tmp/setup-chroot.sh"
 sudo rm -f "$OUT/tmp/setup-chroot.sh"
 
+# initramfs 不是可选项：root=UUID= 这种写法内核不认
+# （block/early-lookup.c 的 name_to_dev_t 只处理 /dev/、PARTUUID=、PARTLABEL=），
+# 必须由 initramfs 里的脚本用 blkid 解析。之前关掉它 + 用 UUID= 是两个矛盾的
+# 决定，结果就是内核找不到根、静默 panic、设备只剩红灯。
 if [ "$WITH_INITRAMFS" = "true" ]; then
   log "生成 initramfs"
-  sudo chroot "$OUT" /bin/bash -c "update-initramfs -c -k $KREL"
+  sudo chroot "$OUT" /bin/bash -c "depmod -a $KREL && update-initramfs -c -k $KREL"
+  INITRD="$OUT/boot/initrd.img-$KREL"
+  if sudo test -f "$INITRD"; then
+    echo "  ✓ initrd.img-$KREL  $(sudo stat -c %s "$INITRD") 字节"
+    # 自检：initramfs 必须是 gzip，且里面要有 ext4 和 mmc 驱动
+    sudo head -c 2 "$INITRD" | od -An -tx1 | tr -d ' \n' | grep -q 1f8b \
+      || echo "::warning::initrd 不是 gzip 格式，可能生成异常"
+  else
+    echo "::error::update-initramfs 没有产出 $INITRD"
+    exit 1
+  fi
 else
-  echo "  跳过 initramfs（M1 用 root=UUID 直接挂根，根驱动已内建）"
+  echo "::warning::按参数跳过 initramfs —— 此时 cmdline 不能用 root=UUID="
 fi
 
 # ---- 6. 清理 ----
