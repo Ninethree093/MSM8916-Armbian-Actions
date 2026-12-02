@@ -115,8 +115,30 @@ sudo cp -f "$KERNEL_DIR/Image.gz" "$OUT/boot/Image.gz"
 sudo cp -f "$KERNEL_DIR/dtb/${DTB}.dtb" "$OUT/boot/dtb/"
 # 全部 dtb 都放进去：同一份 rootfs 可以在多机型间复用，只有 extlinux.conf 指向不同
 sudo cp -f "$KERNEL_DIR/dtb/"*.dtb "$OUT/boot/dtb/"
-sudo cp -a "$KERNEL_DIR/modules/lib/modules/$KREL" "$OUT/lib/modules/"
-echo "  内核 $KREL，dtb $(sudo ls "$OUT/boot/dtb" | wc -l) 份"
+
+# 模块目录：Debian 13 是 merged-usr，/lib 只是指向 usr/lib 的符号链接。
+# 直接 cp 到 "$OUT/lib/modules/" 在目标目录不存在时并不可靠（#14/#15 就是
+# 模块没落地，导致后面 depmod 找不到 /lib/modules/<ver>）。所以先解析真实路径、
+# 先建目录、再断言，出了问题立刻报出来而不是拖到 depmod 才炸。
+# 用 chroot 里的 readlink 判定真实路径，别用宿主的 -L 猜：
+# 宿主机上 $OUT/lib 可能是符号链接、也可能是真目录，两边不一定一致。
+LIBREAL=$(sudo chroot "$OUT" readlink -f /lib 2>/dev/null || echo /lib)
+MODROOT="$OUT${LIBREAL}/modules"
+echo "  /lib 在 chroot 里解析为 ${LIBREAL}，模块装到 ${MODROOT#$OUT}"
+sudo mkdir -p "$MODROOT"
+sudo cp -a "$KERNEL_DIR/modules/lib/modules/$KREL" "$MODROOT/"
+# 关键：用 chroot 的视角验证，而不是宿主视角。
+# depmod 找的是 /lib/modules/<ver>，而宿主机上 $OUT/lib 可能是符号链接，
+# 两边看到的路径不一样 —— #14/#15 就是在宿主上看着拷好了、chroot 里却找不到。
+if ! sudo chroot "$OUT" test -d "/lib/modules/$KREL"; then
+  echo "::error::chroot 内看不到 /lib/modules/$KREL（depmod 就是在这里失败的）"
+  echo "  宿主机视角："
+  sudo ls -ld "$OUT/lib" "$OUT/usr/lib" "$MODROOT" 2>&1 | sed 's/^/    /'
+  echo "  chroot 视角："
+  sudo chroot "$OUT" sh -c 'ls -ld /lib /usr/lib /lib/modules 2>&1; echo "--- /lib/modules 内容 ---"; ls /lib/modules 2>&1' | sed 's/^/    /'
+  exit 1
+fi
+echo "  内核 $KREL（.ko $(sudo chroot "$OUT" find "/lib/modules/$KREL" -name '*.ko*' | wc -l) 个），dtb $(sudo ls "$OUT/boot/dtb" | wc -l) 份"
 
 # ---- 4. overlay ----
 log "铺 overlay：common → distro → device"
