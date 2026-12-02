@@ -158,6 +158,35 @@ usb-mode host --temp  # 只切这一次，重启后回到记住的值
 > 参照那份能用的 Debian13 的 dtb 里有这一行，已给 `ufi-openstick.dtsi` 和
 > `mifi.dtsi` 补上。
 
+## WiFi 热点
+
+开机自动起热点，不依赖 USB：
+
+| 项 | 值 |
+| --- | --- |
+| SSID | `MSM8916-Ninethree` |
+| 密码 | `12345678` |
+| 设备地址 | 192.168.69.1（与 USB 的 192.168.68.1 分开） |
+
+实现方式与社区那份能用的 Debian13 一致：**纯 NetworkManager 的 AP 模式**
+（`wifi.nmconnection` 里 `mode=ap` + `method=shared`），不需要单独的 hostapd 配置。
+改 SSID / 密码：编辑 `/etc/NetworkManager/system-connections/wifi.nmconnection`
+后 `systemctl reload NetworkManager`。
+
+**固件**：WCN3620 需要 Qualcomm 的二进制固件（`wcnss.*`），仓库里 `firmware/wcnss/`
+带了一份，来源和替换方法见该目录下的 README。其中
+`WCNSS_qcom_wlan_nv.bin` 是**每台设备专属的校准数据**，通用样本能开机但射频指标
+未必最优，建议用自己的 `persist` 分区里那份替换。
+
+驱动链：`qcom_wcnss_pil` → `qcom_wcnss_ctrl` → `wcn36xx`，
+由 `/etc/modules-load.d/wcnss.conf` 按序加载（顺序不能乱，否则 `EPROBE_DEFER`）。
+
+## USB 串口登录
+
+USB gadget 带 ACM 功能，插到电脑上会出现一个 COM 口（Linux 上是 `/dev/ttyACM0`），
+`getty@ttyGS0` 已启用——**这是一条完全不依赖网络的登录通道**，网络配坏时靠它救。
+波特率随意（ACM 不需要波特率）。
+
 ## 当前状态
 
 **M1 阶段，尚未实机验证。** 这条链里最不确定的是「x86 上跨架构 bootstrap + chroot 配置」，

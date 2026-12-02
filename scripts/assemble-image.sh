@@ -138,8 +138,20 @@ rootfs UUID   : ${UUID}
      fastboot flash boot lk2nd.img
 2. 刷根文件系统（先 zstd -d 解开）：
      fastboot flash rootfs rootfs-${NAME}.img
-3. 重启后约 30 秒，电脑上会出现一块新网卡，
-   设备地址 192.168.68.1，DHCP 会给你 192.168.68.x
+3. 重启后约 30 秒，可以两条路连进去：
+
+   ① USB 网卡（RNDIS）
+      电脑上出现一块新网卡，设备地址 192.168.68.1，
+      DHCP 给电脑分配 192.168.68.10~100
+
+   ② WiFi 热点（开机自动开，不用配）
+      SSID: MSM8916-Ninethree    密码: 12345678
+      连上后设备地址 192.168.69.1
+
+   ③ USB 串口（最可靠，不依赖网络）
+      电脑上出现一个 COM 口，波特率随意，直接是登录终端
+
+   默认账号 root / 1234（user / 1，带 sudo）。
 
 刷 boot.img（内核 + 设备树 + 命令行，Android boot image 格式）：
      fastboot flash boot boot-${NAME}.img

@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpa_supplicant,iw,wireless-regdb,rfkill"
 
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
@@ -140,6 +140,21 @@ if ! sudo chroot "$OUT" test -d "/lib/modules/$KREL"; then
 fi
 echo "  内核 $KREL（.ko $(sudo chroot "$OUT" find "/lib/modules/$KREL" -name '*.ko*' | wc -l) 个），dtb $(sudo ls "$OUT/boot/dtb" | wc -l) 份"
 
+# ---- 3.6 无线固件 ----
+# WCN3620 的固件是二进制 blob，内核侧驱动早就有（WCN36XX / QCOM_WCNSS_PIL），
+# 缺了固件就只会报 "failed to load wcnss.mdt"。
+if [ -d "$REPO/firmware/wcnss" ]; then
+  log "安装 WCNSS 无线固件"
+  LIBREAL2=$(sudo chroot "$OUT" readlink -f /lib 2>/dev/null || echo /lib)
+  FWROOT="$OUT${LIBREAL2}/firmware"
+  sudo mkdir -p "$FWROOT/wlan/prima"
+  sudo cp -f "$REPO/firmware/wcnss/"wcnss.* "$FWROOT/"
+  sudo cp -f "$REPO/firmware/wcnss/wlan_nv/WCNSS_qcom_wlan_nv.bin" "$FWROOT/wlan/prima/"
+  n=$(sudo chroot "$OUT" sh -c 'ls /lib/firmware/wcnss.* 2>/dev/null | wc -l')
+  echo "  wcnss.* $n 个文件，NV 已放到 /lib/firmware/wlan/prima/"
+  [ "$n" -ge 9 ] || { echo "::error::WCNSS 固件不全，WiFi 起不来"; exit 1; }
+fi
+
 # ---- 4. overlay ----
 log "铺 overlay：common → distro → device"
 for d in "$REPO/scripts/overlay/common" "$REPO/scripts/overlay/distro/$SUITE" "$REPO/scripts/overlay/device/$BOARD"; do
@@ -148,6 +163,10 @@ for d in "$REPO/scripts/overlay/common" "$REPO/scripts/overlay/distro/$SUITE" "$
     sudo cp -a "$d/." "$OUT/"
   fi
 done
+
+# NetworkManager 要求 system-connections 下的文件权限为 0600，
+# 否则会以 "insufficient permissions" 为由跳过整个连接配置。
+sudo chmod 600 "$OUT"/etc/NetworkManager/system-connections/*.nmconnection 2>/dev/null || true
 
 # ---- 5. chroot 配置 ----
 log "chroot 内配置"
@@ -212,6 +231,9 @@ cat > /etc/motd <<MOTD
 
   USB 网卡   : 192.168.68.1（DHCP 自动分配 .10~.100）
                插上电脑约 30 秒后出现，直接 ssh root@192.168.68.1
+
+  WiFi 热点  : MSM8916-Ninethree / 12345678
+               连上后设备地址 192.168.69.1（与 USB 的 68 网段分开）
 
   USB 模式   : usb-mode host   切主机（插 USB 网卡）
                usb-mode device 切回设备模式（默认，192.168.68.1）
