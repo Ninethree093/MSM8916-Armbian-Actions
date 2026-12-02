@@ -115,6 +115,10 @@
 &usb {
 	status = "okay";
 	extcon = <&usb_id>, <&usb_id>;
+	/* 必须声明 usb-role-switch，否则 chipidea 不会暴露
+	 * /sys/class/udc/*/.../role，usb-mode 就无法切主机/设备模式。
+	 * 参照那份能用的 Debian13 dtb 里就有这一行（sp970.dtsi 本来也有）。 */
+	usb-role-switch;
 };
 
 &usb_hs_phy {

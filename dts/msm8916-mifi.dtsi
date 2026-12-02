@@ -111,6 +111,8 @@
 &usb {
 	status = "okay";
 	extcon = <&usb_id>, <&usb_id>;
+	/* 同 ufi-openstick.dtsi：没有 usb-role-switch 就没有 role 文件 */
+	usb-role-switch;
 };
 
 &usb_hs_phy {

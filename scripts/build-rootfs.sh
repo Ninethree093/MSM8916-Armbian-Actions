@@ -163,6 +163,7 @@ for u in apt-daily.timer apt-daily-upgrade.timer man-db.timer; do
 done
 
 # USB gadget 开机自启
+systemctl enable usb-mode.service >/dev/null 2>&1 || true
 systemctl enable usb-gadget.service >/dev/null 2>&1 || true
 # 网络交给 NetworkManager：usb.nmconnection 用 method=shared，
 # 自己设 192.168.68.1/24 并起 DHCP/NAT（与社区那份能用的镜像同一套做法）
@@ -186,6 +187,10 @@ cat > /etc/motd <<MOTD
 
   USB 网卡   : 192.168.68.1（DHCP 自动分配 .10~.100）
                插上电脑约 30 秒后出现，直接 ssh root@192.168.68.1
+
+  USB 模式   : usb-mode host   切主机（插 USB 网卡）
+               usb-mode device 切回设备模式（默认，192.168.68.1）
+               刷完机默认是设备模式，改过之后重启仍然保持
 
   换机型     : 改 /boot/extlinux/extlinux.conf 的 DEVICETREE 行
                8 份机型 dtb 都在 /boot/dtb/

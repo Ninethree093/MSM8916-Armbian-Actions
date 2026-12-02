@@ -137,6 +137,27 @@ USB gadget 只挂 **RNDIS + ACM**：RNDIS 让宿主看到 usb0，ACM 留一个�
 > 需要用 ID 脚接地的 OTG 线/转接，此时管理通道就变成那块网卡了。
 > 另外主机模式下 VBUS 供电有限，大功率网卡建议用带供电的 HUB。
 
+### 切换主机 / 设备模式
+
+刷完机默认是**设备模式**（RNDIS，192.168.68.1），不会自动变主机。
+
+```sh
+usb-mode              # 看当前状态
+usb-mode host         # 切主机，可插 USB 网卡；并记住，重启后仍是主机
+usb-mode device       # 切回设备模式（默认）
+usb-mode host --temp  # 只切这一次，重启后回到记住的值
+```
+
+原理：chipidea 在设备树声明 `usb-role-switch` 后会暴露一个 `role` 文件，
+`usb-mode` 往里面写 `host` / `device`。路径按 glob 查找，不写死控制器名。
+
+切换会持久化到 `/etc/usb-mode`，开机由 `usb-mode.service` 应用，
+且排在 `usb-gadget.service` 之前——主机模式下不会再去创建 gadget。
+
+> 设备树里原本没有 `usb-role-switch`，就没有 `role` 文件，`echo host` 也无从下手。
+> 参照那份能用的 Debian13 的 dtb 里有这一行，已给 `ufi-openstick.dtsi` 和
+> `mifi.dtsi` 补上。
+
 ## 当前状态
 
 **M1 阶段，尚未实机验证。** 这条链里最不确定的是「x86 上跨架构 bootstrap + chroot 配置」，

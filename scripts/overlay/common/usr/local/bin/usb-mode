@@ -1,0 +1,141 @@
+#!/bin/sh
+# usb-mode —— 切换 USB 口的主机 / 设备模式
+#
+# 这些棒子只有一个 USB 口，主机模式（插 USB 网卡）和设备模式（RNDIS，
+# 电脑上出现 192.168.68.1）互斥。
+#
+# 用法：
+#   usb-mode              看当前状态
+#   usb-mode host         切主机模式，并记住（重启后仍是主机）
+#   usb-mode device       切回设备模式，并记住（刷完机的默认值）
+#   usb-mode host --temp  只切这一次，重启后回到 /etc/usb-mode 里记的值
+#
+# 原理：chipidea 驱动在设备树声明了 usb-role-switch 时会暴露一个 role 文件，
+# 往里写 host / device 即可。路径形如
+#   /sys/class/udc/ci_hdrc.0/device/driver/ci_hdrc.0/role
+# 具体控制器名可能不同，所以按 glob 找，不写死。
+
+set -eu
+
+STATE=/etc/usb-mode
+GADGET=/usr/local/sbin/usb-gadget-setup
+
+find_role() {
+    for f in /sys/class/udc/*/device/driver/*/role \
+             /sys/class/udc/*/role; do
+        [ -e "$f" ] && { printf '%s\n' "$f"; return 0; }
+    done
+    return 1
+}
+
+read_state() {
+    [ -r "$STATE" ] && cat "$STATE" || echo device
+}
+
+current_role() {
+    f=$(find_role 2>/dev/null) || return 1
+    cat "$f" 2>/dev/null || true
+}
+
+apply() {
+    mode=$1
+    role=$(find_role 2>/dev/null) || {
+        echo "找不到 USB role 文件。" >&2
+        echo "说明设备树没声明 usb-role-switch，或者驱动没加载。" >&2
+        echo "先跑：ls /sys/class/udc/ 和 dmesg | grep -i ci_hdrc" >&2
+        return 1
+    }
+
+    case "$mode" in
+        host)
+            echo host > "$role"
+            # 顺手解绑 gadget，避免设备节点残留
+            for g in /sys/kernel/config/usb_gadget/*/UDC; do
+                [ -e "$g" ] && echo "" > "$g" 2>/dev/null || true
+            done
+            ;;
+        device)
+            echo device > "$role"
+            # 先有 role 再建 gadget，顺序不能反
+            if [ -x "$GADGET" ]; then
+                systemctl restart usb-gadget.service 2>/dev/null \
+                    || "$GADGET" || true
+            fi
+            ;;
+        *)
+            echo "未知模式: $mode" >&2
+            return 1
+            ;;
+    esac
+
+    sleep 1
+    now=$(current_role || echo '?')
+    echo "USB 模式：$mode（role=$now）"
+    case "$mode" in
+        host)   echo "  现在可以插 USB 网卡了（RTL8152B / SR9900A 等）。"
+                echo "  管理通道变成那块网卡，RNDIS 的 192.168.68.1 不再存在。" ;;
+        device) echo "  电脑上会出现网卡，设备地址 192.168.68.1。" ;;
+    esac
+}
+
+show() {
+    role=$(current_role 2>/dev/null) || role='（没有 role 文件）'
+    echo "当前 USB role : $role"
+    echo "记住的配置    : $(read_state)"
+    echo "role 文件     : $(find_role 2>/dev/null || echo '未找到')"
+    if ls /sys/class/udc/ >/dev/null 2>&1 && [ -n "$(ls /sys/class/udc/ 2>/dev/null)" ]; then
+        echo "UDC           : $(ls /sys/class/udc/ | tr '\n' ' ')"
+    else
+        echo "UDC           : （无）"
+    fi
+    if [ -d /sys/kernel/config/usb_gadget/g1 ]; then
+        u=$(cat /sys/kernel/config/usb_gadget/g1/UDC 2>/dev/null || true)
+        echo "gadget        : 已创建，绑定 UDC=${u:-（未绑定）}"
+    else
+        echo "gadget        : 未创建"
+    fi
+    for i in $(ls /sys/class/net 2>/dev/null | grep -E '^(usb|eth|enp)' || true); do
+        addr=$(ip -4 addr show "$i" 2>/dev/null | awk '/inet /{print $2; exit}')
+        [ -n "$addr" ] && echo "网卡 $i      : $addr"
+    done
+    return 0
+}
+
+# ---- 入口 ----
+if [ $# -eq 0 ]; then show; exit 0; fi
+
+case "$1" in
+    status|show)      show ;;
+    host|device)
+        mode=$1; shift
+        temp=0
+        for a in "$@"; do
+            case "$a" in
+                --temp|--now) temp=1 ;;
+                *) echo "未知参数: $a" >&2; exit 1 ;;
+            esac
+        done
+        apply "$mode"
+        if [ "$temp" -eq 0 ]; then
+            echo "$mode" > "$STATE"
+            echo "  已记住：重启后仍是 $mode（改回来用 usb-mode device）"
+        else
+            echo "  仅本次生效，重启后回到 $(read_state)"
+        fi
+        ;;
+    --apply)
+        # 开机时由 usb-mode.service 调用：只按记住的值应用，不改配置。
+        # 开机初期 ci_hdrc 可能还没绑定完，role 文件要等一会儿才出现，
+        # 所以这里轮询而不是直接失败（oneshot 服务不能靠 Restart= 重试）。
+        i=0
+        while [ $i -lt 20 ]; do
+            find_role >/dev/null 2>&1 && break
+            sleep 0.5; i=$((i+1))
+        done
+        apply "$(read_state)"
+        ;;
+    -h|--help|help)
+        sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+        ;;
+    *) echo "用法: usb-mode [host|device|status] [--temp]" >&2; exit 1 ;;
+esac

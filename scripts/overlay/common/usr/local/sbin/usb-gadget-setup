@@ -8,6 +8,12 @@
 #   ACM 保留：插上电脑会多一个串口设备，没有网络时可当控制台救急。
 set -eu
 
+# 主机模式下不建 gadget（两者互斥）：此时 USB 口用来插网卡
+if [ "$(cat /etc/usb-mode 2>/dev/null || echo device)" = "host" ]; then
+  echo "当前是主机模式（/etc/usb-mode=host），不创建 gadget"
+  exit 0
+fi
+
 G=/sys/kernel/config/usb_gadget/g1
 [ -d /sys/kernel/config/usb_gadget ] || { echo "configfs 没挂载或内核不支持 gadget"; exit 1; }
 

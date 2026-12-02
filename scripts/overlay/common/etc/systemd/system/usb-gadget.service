@@ -9,8 +9,6 @@ Before=NetworkManager.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/usb-gadget-setup
-Restart=on-failure
-RestartSec=2
 
 [Install]
 WantedBy=multi-user.target

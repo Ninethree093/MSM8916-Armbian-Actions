@@ -1,0 +1,16 @@
+[Unit]
+Description=Apply persisted USB role (host/device)
+Documentation=man:usb-mode
+DefaultDependencies=no
+After=sysinit.target
+Before=usb-gadget.service NetworkManager.service
+Wants=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/usb-mode --apply
+# role 文件要等 ci_hdrc 绑定完才有，失败重试几次
+
+[Install]
+WantedBy=multi-user.target
