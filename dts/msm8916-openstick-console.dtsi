@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-2.0-only
+//
+// UART2 控制台的引脚定义。
+//
+// 为什么需要这个文件：mainline 的 msm8916.dtsi 里 serial@78b0000 节点会引用
+// blsp_uart2_console_default / blsp_uart2_console_sleep 两个标签，但**主线并不定义它们**
+// ——上游把这两个引脚的配置留给板级设备树。immortalwrt 的做法是改 msm8916.dtsi
+// 自己带上定义，我们不改内核文件，所以在这里补一份。
+//
+// 内容取自 immortalwrt 的 msm8916.dtsi（gpio4/gpio5，blsp_uart2 复用）。
+// 不引用这个文件的设备树不受影响。
+
+&tlmm {
+	blsp_uart2_console_default: blsp-uart2-console-default-state {
+		tx-pins {
+			pins = "gpio4";
+			function = "blsp_uart2";
+			drive-strength = <16>;
+			bias-disable;
+			bootph-all;
+		};
+
+		rx-pins {
+			pins = "gpio5";
+			function = "blsp_uart2";
+			drive-strength = <16>;
+			bias-pull-up;
+			bootph-all;
+		};
+	};
+
+	blsp_uart2_console_sleep: blsp-uart2-console-sleep-state {
+		pins = "gpio4", "gpio5";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+};

@@ -40,7 +40,22 @@
 ## 设备支持
 
 13 个机型对应 **8 份设备树**（UFI001C 系列几个型号共用），完整列表见 `config/devices.conf`。
-设备树放在 `dts/` 由本仓库单独维护，只依赖 mainline 里的 `msm8916-pm8916.dtsi`。
+设备树放在 `dts/` 由本仓库单独维护。
+
+和 mainline 6.12 的实际差异：
+
+| 情况 | 文件 |
+| --- | --- |
+| 上游已有，直接覆盖 | `msm8916-thwc-ufi001c.dts`、`msm8916-yiming-uz801v3.dts` |
+| 上游没有，本仓库自带 | jz02v10、ufi001b、gexing-sp970、ufi-mf32、ufi-mf601、xinxun-wf2，以及 `sp970.dtsi`、`mifi.dtsi` |
+
+两条必须遵守的约束：
+
+1. **不要覆盖上游也会 include 的 dtsi**。`msm8916-ufi.dtsi` 是上游 `msm8916-thwc-uf896.dts` 等设备共用的，
+   直接覆盖会把它带坏。本仓库的版本改名为 `msm8916-ufi-openstick.dtsi`，与上游彻底分开。
+2. **上游 `msm8916.dtsi` 引用了两个它自己没定义的标签**（`blsp_uart2_console_default` / `_sleep`，
+   UART2 控制台引脚），主线把这段留给板级设备树。immortalwrt 的做法是改内核文件，
+   本仓库不改内核，改为在 `dts/msm8916-openstick-console.dtsi` 里补一份定义。
 
 ## 工作流
 

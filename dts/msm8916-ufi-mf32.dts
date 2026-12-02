@@ -2,7 +2,7 @@
 
 /dts-v1/;
 
-#include "msm8916-ufi.dtsi"
+#include "msm8916-ufi-openstick.dtsi"
 
 / {
 	model = "ufi-mf32 4G Modem Stick";
