@@ -1,0 +1,251 @@
+name: Build_MSM8916_Armbian
+
+# 给 MSM8916（OpenStick 4G 棒子）构建 Debian / Ubuntu 服务器镜像。
+#
+# 结构沿用 MSM8916-ImmortalWrt-Actions 里验证过的那套：
+#   setup 读配置表算矩阵 → kernel 只编一次 → image 按发行版×机型并行 → publish 汇总发布
+#
+# 内核与 rootfs 分离是有意的：mainline 内核跟发行版无关，编一次给所有发行版复用。
+
+on:
+  workflow_dispatch:
+    inputs:
+      distro:
+        description: '发行版'
+        type: choice
+        options: ['debian', 'ubuntu', 'both']
+        default: 'debian'
+      device:
+        description: '机型'
+        type: choice
+        options:
+          - openstick-jz02v10
+          - openstick-ufi001c
+          - openstick-ufi001b
+          - openstick-ufi003
+          - openstick-ufi103s
+          - openstick-qrzl903
+          - openstick-w001
+          - openstick-uz801
+          - openstick-mf32
+          - openstick-mf601
+          - openstick-wf2
+          - openstick-sp970v11
+          - openstick-sp970v10
+          - all
+        default: 'openstick-jz02v10'
+      kver_major:
+        description: '内核系列（mainline stable）'
+        default: '6.12'
+      upload:
+        description: '发布到 Release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  setup:
+    runs-on: ubuntu-24.04
+    outputs:
+      devices: ${{ steps.p.outputs.devices }}
+      distros: ${{ steps.p.outputs.distros }}
+      count: ${{ steps.p.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 解析配置表
+        id: p
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+
+          def rows(path):
+              out = []
+              for line in open(path, encoding='utf-8'):
+                  s = line.strip()
+                  if not s or s.startswith('#'):
+                      continue
+                  out.append([x.strip() for x in s.split('|')])
+              return out
+
+          devices = [{'board': r[0], 'dtb': r[3], 'model': r[2], 'note': (r[4] if len(r) > 4 else '')}
+                     for r in rows('config/devices.conf')]
+          distros = [{'distro': r[0], 'suite': r[1], 'mirror': r[3], 'label': r[2]}
+                     for r in rows('config/distros.conf')]
+
+          want_dev = os.environ.get('IN_DEVICE', 'all')
+          if want_dev != 'all':
+              devices = [d for d in devices if d['board'] == want_dev]
+              if not devices:
+                  raise SystemExit('::error::devices.conf 里没有机型 ' + want_dev)
+
+          want_dist = os.environ.get('IN_DISTRO', 'debian')
+          if want_dist != 'both':
+              distros = [d for d in distros if d['distro'] == want_dist]
+              if not distros:
+                  raise SystemExit('::error::distros.conf 里没有发行版 ' + want_dist)
+
+          print('devices=' + json.dumps(devices, ensure_ascii=False))
+          print('distros=' + json.dumps(distros, ensure_ascii=False))
+          print('count=' + str(len(devices) * len(distros)))
+          PY
+        env:
+          IN_DEVICE: ${{ inputs.device }}
+          IN_DISTRO: ${{ inputs.distro }}
+
+  kernel:
+    needs: setup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev \
+            dwarves rsync cpio kmod zstd jq gcc-aarch64-linux-gnu \
+            device-tree-compiler
+
+      - name: 编译内核
+        env:
+          KVER_MAJOR: ${{ inputs.kver_major }}
+          OUT: ${{ github.workspace }}/out/kernel
+          WORK: ${{ github.workspace }}/work/kernel
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/build-kernel.sh
+
+      - name: 上传内核产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-${{ inputs.kver_major }}
+          path: out/kernel
+          if-no-files-found: error
+          compression-level: 6
+
+  image:
+    needs: [setup, kernel]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ${{ fromJSON(needs.setup.outputs.distros) }}
+        device: ${{ fromJSON(needs.setup.outputs.devices) }}
+    name: ${{ matrix.distro.distro }}-${{ matrix.distro.suite }} / ${{ matrix.device.board }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 取内核产物
+        uses: actions/download-artifact@v4
+        with:
+          name: kernel-${{ inputs.kver_major }}
+          path: out/kernel
+
+      - name: 依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            mmdebstrap qemu-user-static binfmt-support e2fsprogs zstd jq uuid-runtime
+
+      - name: 制作 rootfs
+        env:
+          DISTRO: ${{ matrix.distro.distro }}
+          SUITE: ${{ matrix.distro.suite }}
+          MIRROR: ${{ matrix.distro.mirror }}
+          BOARD: ${{ matrix.device.board }}
+          DTB: ${{ matrix.device.dtb }}
+          KERNEL_DIR: ${{ github.workspace }}/out/kernel
+          OUT: ${{ github.workspace }}/out/rootfs
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/build-rootfs.sh
+
+      - name: 组装镜像
+        env:
+          ROOTFS: ${{ github.workspace }}/out/rootfs
+          BOARD: ${{ matrix.device.board }}
+          DTB: ${{ matrix.device.dtb }}
+          DISTRO: ${{ matrix.distro.distro }}
+          SUITE: ${{ matrix.distro.suite }}
+          KERNEL_DIR: ${{ github.workspace }}/out/kernel
+          OUT: ${{ github.workspace }}/out/image
+        run: |
+          ./scripts/assemble-image.sh
+
+      - name: 上传镜像
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.distro.distro }}-${{ matrix.distro.suite }}-${{ matrix.device.board }}
+          path: out/image
+          if-no-files-found: error
+          compression-level: 0     # 已经是 .zst，别再压一遍
+
+  publish:
+    needs: [setup, kernel, image]
+    # 和固件仓库同一条纪律：全部机型都成功才发版，残次品比没有更糟
+    if: needs.image.result == 'success' && inputs.upload
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 取全部镜像
+        uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          path: artifacts
+
+      - name: 校验并汇总
+        id: pack
+        run: |
+          mkdir -p out
+          find artifacts -type f -print0 | while IFS= read -r -d '' f; do
+            b="out/$(basename "$f")"
+            [ -e "$b" ] || cp "$f" "$b"
+          done
+
+          # 每个包都必须有镜像、校验和、说明三件套
+          fail=0
+          for img in out/*.img.zst; do
+            [ -f "$img" ] || continue
+            base="${img%.zst}"
+            [ -f "${img}.sha256" ] || { echo "::error::$(basename "$img") 缺校验和"; fail=$((fail+1)); }
+            [ -f "${base%.img}.INFO.txt" ] || { echo "::error::$(basename "$img") 缺 INFO.txt"; fail=$((fail+1)); }
+          done
+          [ "$fail" -eq 0 ] || exit 1
+
+          # 压缩包很小，顺手验证镜像不是空的（<2MB 肯定不对）
+          for img in out/*.img.zst; do
+            sz=$(stat -c %s "$img")
+            echo "  $(basename "$img")  $(numfmt --to=iec $sz)"
+            [ "$sz" -gt 2000000 ] || { echo "::error::$(basename "$img") 只有 $sz 字节，不像正常镜像"; exit 1; }
+          done
+
+          echo "count=$(ls out/*.img.zst | wc -l)" >> "$GITHUB_OUTPUT"
+          ( cd out && sha256sum *.img.zst *.INFO.txt > ALL-SHA256SUMS )
+          cat ALL-SHA256SUMS
+
+      - name: 发布
+        if: steps.pack.outputs.count != '0'
+        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd  # v1.21.0
+        with:
+          tag: MSM8916-Armbian-${{ github.run_number }}
+          name: MSM8916 Armbian 构建 #${{ github.run_number }}
+          body: |
+            MSM8916 系列的 Debian / Ubuntu 服务器镜像。
+
+            - 内核：mainline ${{ inputs.kver_major }}.x（kernel.org 官方源码 + 本仓库自维护的 8 份设备树）
+            - 发行版：${{ inputs.distro }}
+            - 机型：${{ inputs.device }}
+            - 引导：lk2nd，`root=` 用文件系统 UUID，与分区号无关
+
+            每个镜像都配了 `.sha256` 和 `.INFO.txt`（含刷机步骤和默认账号）。
+          artifacts: out/**/*
+          artifactErrorsFailBuild: true
+          draft: false
+          prerelease: true

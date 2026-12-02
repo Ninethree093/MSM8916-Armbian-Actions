@@ -1,0 +1,19 @@
+[Unit]
+Description=DHCP for USB networking
+After=usb-gadget.service
+Requires=usb-gadget.service
+# usb0 出现之前起不来是正常的，等 gadget 把网卡建好
+After=sys-subsystem-net-devices-usb0.device
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --port=0 \
+  --bind-dynamic --interface=usb0 --interface=usb1 \
+  --dhcp-range=192.168.68.10,192.168.68.100,255.255.255.0,12h \
+  --dhcp-option=3,192.168.68.1 \
+  --dhcp-option=6,192.168.68.1
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

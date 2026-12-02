@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# 用 mmdebstrap 造 arm64 rootfs，装内核，铺 overlay，配 USB gadget。
+#
+# 为什么用 mmdebstrap 而不是现成镜像：目标要跟 Debian/Ubuntu 的稳定版走，
+# 直接用官方仓库 bootstrap 才能拿到当期版本，也不用等别人出镜像。
+#
+# 跨架构：CI 是 x86，rootfs 是 arm64。靠 qemu-user-static + binfmt 让 chroot 能跑
+# arm64 二进制。这一步是整个流程最脆弱的地方，所以显式自检、失败就早退。
+#
+# 输入环境变量：
+#   DISTRO / SUITE / MIRROR   来自 config/distros.conf
+#   BOARD / DTB               来自 config/devices.conf
+#   KERNEL_DIR                内核产物目录（build-kernel.sh 的 OUT）
+#   OUT                       rootfs 输出目录，默认 ./out/rootfs
+#   WITH_INITRAMFS            是否生成 initramfs，默认 false（M1 不需要）
+
+set -euo pipefail
+
+DISTRO="${DISTRO:?需要 DISTRO}"
+SUITE="${SUITE:?需要 SUITE}"
+MIRROR="${MIRROR:?需要 MIRROR}"
+BOARD="${BOARD:?需要 BOARD}"
+DTB="${DTB:?需要 DTB}"
+KERNEL_DIR="${KERNEL_DIR:?需要 KERNEL_DIR}"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="${OUT:-$PWD/out/rootfs}"
+WITH_INITRAMFS="${WITH_INITRAMFS:-false}"
+
+log() { printf '\n=== %s ===\n' "$*"; }
+trap 'cleanup' EXIT
+cleanup() {
+  for m in dev/pts dev proc sys; do
+    mountpoint -q "$OUT/$m" 2>/dev/null && umount -l "$OUT/$m" || true
+  done
+}
+
+# ---- 1. 依赖与 binfmt ----
+log "安装依赖"
+sudo apt-get update -qq
+sudo apt-get install -y -qq --no-install-recommends \
+  mmdebstrap qemu-user-static binfmt-support e2fsprogs zstd jq
+
+log "检查 arm64 二进制执行"
+if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+  sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc 2>/dev/null || true
+  sudo systemctl restart systemd-binfmt 2>/dev/null || sudo update-binfmts --enable qemu-aarch64 || true
+fi
+if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+  echo "::error::binfmt_misc 里没有 qemu-aarch64，无法在 x86 上执行 arm64 二进制"
+  exit 1
+fi
+echo "  ✓ qemu-aarch64 已注册"
+
+# ---- 2. bootstrap ----
+log "mmdebstrap 构建 $DISTRO/$SUITE arm64 rootfs"
+rm -rf "$OUT"; mkdir -p "$OUT"
+
+# 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
+# 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,dnsmasq,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools"
+
+case "$DISTRO" in
+  ubuntu)
+    sudo mmdebstrap --architectures=arm64 --variant=minbase \
+      --components=main,universe --include="$PKGS" \
+      --mirror="$MIRROR" "$SUITE" "$OUT"
+    ;;
+  debian)
+    sudo mmdebstrap --architectures=arm64 --variant=minbase \
+      --components=main,contrib --include="$PKGS" \
+      --mirror="$MIRROR" "$SUITE" "$OUT"
+    ;;
+  *) echo "::error::未知 DISTRO=$DISTRO"; exit 1 ;;
+esac
+
+log "bootstrap 完成"
+du -sh "$OUT"
+[ -x "$OUT/bin/bash" ] || { echo "::error::rootfs 里没有 /bin/bash，bootstrap 不完整"; exit 1; }
+
+# ---- 3. 铺内核 ----
+log "安装内核到 rootfs"
+KREL=$(cat "$KERNEL_DIR/kernel-version.txt")
+mkdir -p "$OUT/boot/dtb"
+cp -f "$KERNEL_DIR/Image.gz" "$OUT/boot/Image.gz"
+cp -f "$KERNEL_DIR/dtb/${DTB}.dtb" "$OUT/boot/dtb/"
+# 全部 dtb 都放进去：同一份 rootfs 可以在多机型间复用，只有 extlinux.conf 指向不同
+cp -f "$KERNEL_DIR/dtb/"*.dtb "$OUT/boot/dtb/"
+cp -a "$KERNEL_DIR/modules/lib/modules/$KREL" "$OUT/lib/modules/"
+echo "  内核 $KREL，dtb $(ls "$OUT/boot/dtb" | wc -l) 份"
+
+# ---- 4. overlay ----
+log "铺 overlay：common → distro → device"
+for d in "$REPO/scripts/overlay/common" "$REPO/scripts/overlay/distro/$SUITE" "$REPO/scripts/overlay/device/$BOARD"; do
+  if [ -d "$d" ]; then
+    echo "  $(basename "$(dirname "$d")")/$(basename "$d")"
+    sudo cp -a "$d/." "$OUT/"
+  fi
+done
+
+# ---- 5. chroot 配置 ----
+log "chroot 内配置"
+sudo cp -f /usr/bin/qemu-aarch64-static "$OUT/usr/bin/" 2>/dev/null || true
+sudo mount --bind /dev "$OUT/dev"
+sudo mount --bind /dev/pts "$OUT/dev/pts"
+sudo mount -t proc proc "$OUT/proc"
+sudo mount -t sysfs sys "$OUT/sys"
+
+# /etc/extlinux.conf 里的 root= 用 UUID，再写进内核 cmdline 之前先放在这儿
+cat > /tmp/setup-chroot.sh <<'CHROOT'
+set -e
+export DEBIAN_FRONTEND=noninteractive
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+# 主机名
+echo "$BOARD" > /etc/hostname
+printf '127.0.0.1\tlocalhost\n127.0.1.1\t%s\n' "$BOARD" > /etc/hosts
+
+# 账号：root/1234，user/1（带 sudo）。文档里会写明，首次登录后请改。
+echo 'root:1234' | chpasswd
+id user >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo user
+echo 'user:1' | chpasswd
+echo 'user ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/user
+chmod 440 /etc/sudoers.d/user
+
+# SSH：允许密码登录（设备首次接入只能这么进）
+mkdir -p /etc/ssh/sshd_config.d
+printf 'PasswordAuthentication yes\nPermitRootLogin yes\n' > /etc/ssh/sshd_config.d/10-defaults.conf
+systemctl enable ssh >/dev/null 2>&1 || true
+
+# 关掉不需要的重服务，512 MB 内存省着用
+for u in apt-daily.timer apt-daily-upgrade.timer man-db.timer; do
+  systemctl disable "$u" >/dev/null 2>&1 || true
+done
+
+# USB gadget 开机自启
+systemctl enable usb-gadget.service >/dev/null 2>&1 || true
+systemctl enable dnsmasq-usb.service >/dev/null 2>&1 || true
+systemctl enable getty@ttyMSM0.service >/dev/null 2>&1 || true
+
+# fstab：根分区用 UUID，M1 不挂其他分区
+printf '# <file system>  <mount point>  <type>  <options>  <dump>  <pass>\n' > /etc/fstab
+CHROOT
+
+sudo cp /tmp/setup-chroot.sh "$OUT/tmp/setup-chroot.sh"
+sudo chroot "$OUT" /bin/bash -c "BOARD='$BOARD' bash /tmp/setup-chroot.sh"
+sudo rm -f "$OUT/tmp/setup-chroot.sh"
+
+if [ "$WITH_INITRAMFS" = "true" ]; then
+  log "生成 initramfs"
+  sudo chroot "$OUT" /bin/bash -c "update-initramfs -c -k $KREL"
+else
+  echo "  跳过 initramfs（M1 用 root=UUID 直接挂根，根驱动已内建）"
+fi
+
+# ---- 6. 清理 ----
+log "清理"
+sudo rm -f "$OUT/usr/bin/qemu-aarch64-static"
+sudo rm -rf "$OUT/var/cache/apt/archives/"*.deb "$OUT/tmp/"* "$OUT/var/lib/apt/lists/"*
+# machine-id 必须清掉，否则同一镜像刷到多台设备会 ID 冲突
+sudo truncate -s 0 "$OUT/etc/machine-id"
+
+log "rootfs 就绪"
+du -sh "$OUT"
