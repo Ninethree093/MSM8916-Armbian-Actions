@@ -39,7 +39,8 @@ log "安装依赖"
 sudo apt-get update -qq
 sudo apt-get install -y -qq --no-install-recommends \
   mmdebstrap qemu-user-static binfmt-support e2fsprogs zstd jq \
-  debian-archive-keyring ubuntu-keyring
+  debian-archive-keyring ubuntu-keyring \
+  arch-test
 
 log "检查 arm64 二进制执行"
 if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
@@ -51,6 +52,15 @@ if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
   exit 1
 fi
 echo "  ✓ qemu-aarch64 已注册"
+
+# mmdebstrap 会用 arch-test 判断能否执行目标架构二进制，缺了它直接报
+# "E: install arch-test for foreign architecture support"
+if arch-test arm64 >/dev/null 2>&1; then
+  echo "  ✓ arch-test arm64 通过"
+else
+  echo "::error::arch-test 判定宿主无法执行 arm64 二进制（binfmt 已注册但仍失败）"
+  exit 1
+fi
 
 # ---- 2. bootstrap ----
 log "mmdebstrap 构建 $DISTRO/$SUITE arm64 rootfs"
