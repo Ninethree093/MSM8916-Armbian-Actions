@@ -187,6 +187,48 @@ USB gadget 带 ACM 功能，插到电脑上会出现一个 COM 口（Linux 上�
 `getty@ttyGS0` 已启用——**这是一条完全不依赖网络的登录通道**，网络配坏时靠它救。
 波特率随意（ACM 不需要波特率）。
 
+## Windows 上 RNDIS 要手动装一次驱动
+
+**Windows 不会自动给 USB gadget 的 RNDIS 装驱动**，设备管理器里会显示带感叹号的
+「RNDIS」或「其他设备」（错误代码 28）。这不是固件的问题——社区那份能用的
+Debian13 也一样，作者教程里的做法就是手动装一次：
+
+```
+右键该设备 → 更新驱动程序
+→ 浏览我的电脑以查找驱动程序
+→ 让我从计算机上的可用驱动程序列表中选取
+→ 双击「网络适配器」→ 左侧厂商 Microsoft
+→ 右侧「基于远程 NDIS 的 Internet 共享设备」
+→ 下一步 → 提示不推荐，点「是」
+```
+
+装完拔插一次，网卡出现，DHCP 自动给 192.168.68.x。同一台电脑只需一次。
+
+## 两个容易踩的 NetworkManager 坑
+
+排查 usb0 拿不到 IP 时在实机上确认的，都已固化进镜像：
+
+**① 配置文件属主必须是 root**，不只是权限 0600：
+
+```
+keyfile: load: "usb.nmconnection": failed to load connection:
+        File owner (1001) is insecure
+```
+
+overlay 用 `cp -a` 拷入会把构建机的 uid 带进去，所以构建时统一
+`chown -R root:root`。
+
+**② NM 自带规则把所有 gadget 网卡标记为「不托管」**：
+
+```
+/usr/lib/udev/rules.d/85-nm-unmanaged.rules:
+ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}="1"
+```
+
+结果是 usb0 即使 UP 也没有 IPv4，`nmcli device show usb0` 的 `GENERAL.REASON`
+为 77（unmanaged via udev rule）。用 `90-nm-manage-gadget.rules`（序号必须
+大于 85）清掉这个属性。
+
 ## 当前状态
 
 **M1 阶段，尚未实机验证。** 这条链里最不确定的是「x86 上跨架构 bootstrap + chroot 配置」，
