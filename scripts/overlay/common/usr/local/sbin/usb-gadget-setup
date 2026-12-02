@@ -42,12 +42,25 @@ if [ ! -d "$G" ]; then
   ln -sf "$G/functions/acm.usb0"   "$G/configs/c.1/"
   ln -sf "$G/functions/rndis.usb0" "$G/configs/c.1/"
 
+  # Windows 只有在提供 MS OS 描述符时才会自动给 RNDIS 接口加载驱动。
+  # 只写 compatible_id 不够 —— 必须把 os_desc/use 打开、给出 b_vendor_code
+  # 和固定的 qw_sign，并把配置挂到 os_desc 下。否则设备管理器里 RNDIS 接口
+  # 会带感叹号：复合设备和串口都正常，唯独没有网卡、拿不到 IP。
+  mkdir -p "$G/os_desc"
+  echo 1        > "$G/os_desc/use"
+  echo 0xcd     > "$G/os_desc/b_vendor_code"
+  echo "MSFT100" > "$G/os_desc/qw_sign"
+  ln -sf "$G/configs/c.1" "$G/os_desc/"
+
   UDC=$(ls /sys/class/udc 2>/dev/null | head -1 || true)
   if [ -z "$UDC" ]; then
     echo "没有可用的 UDC（USB 控制器没起来）"
     exit 0
   fi
   echo "$UDC" > "$G/UDC"
+  echo "  os_desc: use=$(cat "$G/os_desc/use" 2>/dev/null || echo -) " \
+       "vendor_code=$(cat "$G/os_desc/b_vendor_code" 2>/dev/null || echo -) " \
+       "sign=$(cat "$G/os_desc/qw_sign" 2>/dev/null || echo -)"
 fi
 
 # 这里不再配 IP：NetworkManager 的 usb.nmconnection 用 method=shared，

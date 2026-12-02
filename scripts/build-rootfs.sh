@@ -192,6 +192,9 @@ systemctl enable usb-gadget.service >/dev/null 2>&1 || true
 systemctl enable NetworkManager.service >/dev/null 2>&1 || true
 systemctl disable systemd-networkd.service >/dev/null 2>&1 || true
 systemctl enable getty@ttyMSM0.service >/dev/null 2>&1 || true
+# USB ACM 串口也起一个 getty：插到电脑上会多一个 COM 口（如 COM17），
+# 用它就能登录，不依赖网络 —— 无网络时唯一的救命入口
+systemctl enable getty@ttyGS0.service >/dev/null 2>&1 || true
 
 # ---- 构建标识（署名 Ninethree）----
 cat > /etc/issue <<ISSUE
