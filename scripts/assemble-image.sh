@@ -92,15 +92,23 @@ done
 CMDLINE="root=UUID=${UUID} rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"
 BOOTIMG="$OUT/boot-${BOARD}.img"
 if command -v abootimg >/dev/null 2>&1; then
-  if sudo abootimg --create "$BOOTIMG" -k "$KERNEL_DIR/Image.gz" -c "$CMDLINE" >/dev/null 2>&1; then
+  # 不吞输出：abootimg 可能返回 0 却不生成文件（#9 就是这样），
+  # 把它的原话记下来，否则下次还是瞎猜。
+  set +e
+  aboot_out=$(sudo abootimg --create "$BOOTIMG" -k "$KERNEL_DIR/Image.gz" -c "$CMDLINE" 2>&1)
+  aboot_rc=$?
+  set -e
+  if [ "$aboot_rc" -eq 0 ] && [ -f "$BOOTIMG" ]; then
     sudo chown "$(id -u):$(id -g)" "$BOOTIMG"
     echo "  ✓ boot-${BOARD}.img  $(stat -c %s "$BOOTIMG") 字节（内核 + cmdline）"
-    echo "    注意：这个 boot.img 不含设备树，靠 lk2nd 自己带 dtb"
+    echo "    注意：这份 boot.img 不含设备树，靠 lk2nd 自己带 dtb"
   else
-    echo "::warning::abootimg 造 boot.img 失败，跳过（不影响 rootfs 镜像）"
+    echo "::warning::abootimg 没生成 boot.img（返回码 $aboot_rc），只发布 rootfs 镜像"
+    echo "  abootimg 输出：${aboot_out:-（空）}"
+    rm -f "$BOOTIMG"
   fi
 else
-  echo "::warning::没有 abootimg，跳过 boot.img"
+  echo "::warning::环境里没有 abootimg，跳过 boot.img"
 fi
 
 # ---- 6. 压缩 + 校验 ----

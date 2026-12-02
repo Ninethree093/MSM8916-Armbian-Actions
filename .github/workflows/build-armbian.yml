@@ -231,7 +231,8 @@ jobs:
           # 注意路径：重定向在子 shell 里执行，文件落在 out/ 下，
           # 外面 cat 要写 out/ALL-SHA256SUMS（#7 就是漏了这个前缀）
           # boot.img 是可选产物（abootimg 造不出来时只告警），有才纳入校验
-          ( cd out && sha256sum *.img.zst *.INFO.txt $( [ -f boot-*.img ] && echo boot-*.img ) > ALL-SHA256SUMS )
+          # boot.img 是可选产物，用 ls 取：没有匹配时返回空串而不是让 [ -f ] 失败
+          ( cd out && sha256sum *.img.zst *.INFO.txt $(ls boot-*.img 2>/dev/null) > ALL-SHA256SUMS )
           cat out/ALL-SHA256SUMS
 
       - name: 发布
