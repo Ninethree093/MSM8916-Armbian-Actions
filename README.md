@@ -168,10 +168,15 @@ usb-mode host --temp  # 只切这一次，重启后回到记住的值
 | 密码 | `12345678` |
 | 设备地址 | 192.168.101.1（与 USB 的 192.168.100.1 分开） |
 
-实现方式与社区那份能用的 Debian13 一致：**纯 NetworkManager 的 AP 模式**
-（`wifi.nmconnection` 里 `mode=ap` + `method=shared`），不需要单独的 hostapd 配置。
-改 SSID / 密码：编辑 `/etc/NetworkManager/system-connections/wifi.nmconnection`
-后 `systemctl reload NetworkManager`。
+实现方式是 **wpa_supplicant 直接起 AP**（不走 NetworkManager，原因见下）
+**不用 NetworkManager 的 AP 模式**——实机验证过它在 wcn36xx 上每次都
+`supplicant-timeout`，而同样的配置用 wpa_supplicant 手动起就能成、电脑也能扫到 SSID。
+所以热点由 `wifi-ap.service` 直接调 wpa_supplicant，配 dnsmasq 发地址。
+
+改 SSID / 密码：编辑 `/etc/wpa_supplicant/ap.conf` 后 `systemctl restart wifi-ap`。
+
+想改成连路由器：`wifi-mode client`，之后用 `nmtui` 选网络（这个命令会把
+wlan0 还给 NetworkManager）。
 
 **固件**：WCN3620 需要 Qualcomm 的二进制固件（`wcnss.*`），仓库里 `firmware/wcnss/`
 带了一份，来源和替换方法见该目录下的 README。其中
@@ -229,17 +234,51 @@ ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}="1"
 为 77（unmanaged via udev rule）。用 `90-nm-manage-gadget.rules`（序号必须
 大于 85）清掉这个属性。
 
+## 硬件变体：屏蔽 modem 的 aboot
+
+本机（jz02v10）刷的是社区改版 aboot（`aboot.mbn`），**屏蔽了 modem 以释放内存，
+代价是失去插卡/4G 能力**。这对本镜像的影响：
+
+- 设备树里 modem 的 remoteproc 不会起来，`/dev/wwan*` 不存在 —— 正常，无报错
+- WiFi 走的是**另一个**协处理器（WCNSS，`remoteproc0`），**不受影响**，热点和客户端都正常
+- 因此参考固件里那套 modem 固件替换、`qmi_auto_activate.sh`、SIM 切卡流程**对本机不适用**
+
+实测内存：`464MB` 总、可用 `399MB`（未跑重负载时仅用 65MB）。
+
+如果你的机器没刷这个 aboot，modem 会正常起来，但本镜像不含 4G 相关组件
+（ModemManager / libqmi / 基带固件），需要的话得另外加。
+
+
 ## 当前状态
 
-**M1 阶段，尚未实机验证。** 这条链里最不确定的是「x86 上跨架构 bootstrap + chroot 配置」，
-以及 lk2nd 对 `extlinux.conf` 的具体读法。等第一版镜像跑通后再更新这里。
+**M1 已实机跑通**（jz02v10 + 屏蔽 modem 的 aboot）：
+
+| 能力 | 状态 | 验证方式 |
+| --- | --- | --- |
+| 内核 6.18.66-msm8916-ninethree | ✅ | `uname -a` |
+| rootfs 挂载 + systemd | ✅ | 登录后 systemctl 正常 |
+| USB 网卡（RNDIS） | ✅ | 192.168.100.1，SSH 可登录 |
+| USB 串口控制台 | ✅ | COM 口登录（`getty@ttyGS0`） |
+| WiFi 热点 | ✅ | 电脑扫描到 SSID；wpa_supplicant 起 AP |
+| WiFi 客户端（连路由器） | ✅ | `nmcli device wifi list` 能扫到周围热点 |
+| USB 主机模式 | 待测 | `usb-mode` 需要刷入新版验证 role 文件 |
+| 根分区自动扩容 | 待验证 | `resize-rootfs.service` |
+| 4G / SIM | — | 本机 aboot 已屏蔽 modem，不适用 |
+
+排查过程中确认的几个关键点（都已固化）：
+
+- `root=UUID=` 内核不解析，必须靠 initramfs 的 `blkid`（`block/early-lookup.c` 只认 `/dev/`、`PARTUUID`、`PARTLABEL`）
+- Debian 13 是 merged-usr，模块要装到 `usr/lib/modules`，且要用 chroot 视角验证
+- NetworkManager 要求连接配置文件**属主是 root 且 0600**，否则整份跳过
+- NM 自带 udev 规则把所有 gadget 网卡标记为不托管，需要覆盖
+- NM 的 AP 模式在 wcn36xx 上必然 `supplicant-timeout`，热点改用 wpa_supplicant 直起
 
 后续计划：
 
 | 阶段 | 内容 |
 | --- | --- |
-| M1 | Debian 13 + jz02v10 单机型跑通，USB 网卡能登录 |
-| M2 | 8 份 dtb 全部派生；WiFi / modem 固件按机型叠加 |
+| M1 | ✅ Debian 13 + jz02v10 跑通，USB 网卡 / 串口 / 热点可用 |
+| M2 | 8 份 dtb 全部派生并逐机型验证；**不涉及 4G**（本机 modem 已屏蔽） |
 | M3 | 内核单独发 Release + rootfs 缓存，换内核不必重建 rootfs |
 | M4 | Ubuntu 变体 + 中文文档 |
 
