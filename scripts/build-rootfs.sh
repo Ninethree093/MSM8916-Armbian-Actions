@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,docker-compose,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged,cockpit-sosreport"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,docker-cli,docker-compose,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged,cockpit-sosreport"
 
 # 包名预检：一个名字写错就会在 apt 阶段白跑几分钟。
 # （#33 就是栽在 docker-compose-v2 / cockpit-files 这两个不存在的包名上）
@@ -249,7 +249,17 @@ systemctl enable wifi-ap.service >/dev/null 2>&1 || true
 # 刷了屏蔽 modem 的 aboot 的机器上这些服务会空转，但不影响其它功能。
 # fn-knock：安全网关（反代 + 认证 + WAF + 隧道），管理面板 7991，业务入口 7999
 systemctl enable fn-knock.service >/dev/null 2>&1 || true
-# Docker：docker.io 自带 containerd/runc；Debian 13 的 docker-compose 就是 v2（2.26.1）
+# iptables 默认切到 legacy。实测在 6.18 内核上，nft 后端因为缺 nft_compat
+# 无法插入 MASQUERADE 规则（dockerd 直接起不来），legacy 走 ip_tables + xt_MASQUERADE
+# 一切正常。内核那边同时也补了 CONFIG_NFT_COMPAT，以后想切回 nft 也行。
+if [ -x /usr/sbin/iptables-legacy ]; then
+    update-alternatives --set iptables /usr/sbin/iptables-legacy >/dev/null 2>&1 || true
+    update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy >/dev/null 2>&1 || true
+    echo "  iptables → legacy"
+fi
+
+# Docker：docker.io 只提供 dockerd，CLI 在单独的 docker-cli 包里；
+# Debian 13 的 docker-compose 就是 v2（2.26.1）
 systemctl enable docker.service >/dev/null 2>&1 || true
 # Cockpit：Debian 下是 socket 激活，监听 9090；启用 socket 即可，不用 enable service
 systemctl enable cockpit.socket >/dev/null 2>&1 || true

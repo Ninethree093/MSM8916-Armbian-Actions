@@ -55,7 +55,10 @@ apply() {
             done
             ;;
         device)
-            echo device > "$role"
+            # 开机早期写 role 可能返回 EIO（sysfs 还没就绪）。默认本来就是设备模式，
+            # 这里失败不该让 usb-mode.service 变红灯，所以吞掉错误。
+            echo device > "$role" 2>/dev/null || \
+                echo "  （role 写入失败，但默认就是设备模式，忽略）"
             # 先有 role 再建 gadget，顺序不能反
             if [ -x "$GADGET" ]; then
                 systemctl restart usb-gadget.service 2>/dev/null \
