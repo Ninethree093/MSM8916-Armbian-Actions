@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd"
 
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
@@ -211,6 +211,10 @@ done
 
 # USB gadget 开机自启
 systemctl enable usb-mode.service >/dev/null 2>&1 || true
+# 首次启动扩容根文件系统（镜像按最小体积做，分区通常大得多）
+systemctl enable resize-rootfs.service >/dev/null 2>&1 || true
+# 时间同步：没有它时钟会停在 2026-04-13，apt/TLS 全部受影响
+systemctl enable systemd-timesyncd.service >/dev/null 2>&1 || true
 systemctl enable usb-gadget.service >/dev/null 2>&1 || true
 # 网络交给 NetworkManager：usb.nmconnection 用 method=shared，
 # 自己设 192.168.68.1/24 并起 DHCP/NAT（与社区那份能用的镜像同一套做法）
@@ -220,6 +224,15 @@ systemctl enable getty@ttyMSM0.service >/dev/null 2>&1 || true
 # USB ACM 串口也起一个 getty：插到电脑上会多一个 COM 口（如 COM17），
 # 用它就能登录，不依赖网络 —— 无网络时唯一的救命入口
 systemctl enable getty@ttyGS0.service >/dev/null 2>&1 || true
+
+# 时区设成东八区（chroot 里没有 dbus，不能用 timedatectl）
+# tzdata 不一定在 minbase 里，没有就跳过（否则会留一个悬空链接）
+if [ -e /usr/share/zoneinfo/Asia/Shanghai ]; then
+    ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
+    echo "Asia/Shanghai" > /etc/timezone
+else
+    echo "  tzdata 未安装，时区保持 UTC"
+fi
 
 # ---- 构建标识（署名 Ninethree）----
 cat > /etc/issue <<ISSUE

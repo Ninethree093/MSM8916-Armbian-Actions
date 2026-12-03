@@ -1,0 +1,18 @@
+#!/bin/sh
+# 首次启动把根文件系统扩到整个分区。
+#
+# 镜像里的 ext4 是按最小体积做的（约 370MB），而设备上的 rootfs 分区通常有
+# 3GB 以上。不扩容的话根分区只剩几十 MB 可用，装个包就满 —— 首刷实测
+# df 显示 371M/3.3G、可用仅 46M。
+set -eu
+
+DEV=$(findmnt -n -o SOURCE / )
+[ -n "$DEV" ] || { echo "找不到根设备"; exit 1; }
+
+# resize2fs 对已挂载的文件系统做在线扩容是安全的，且幂等：
+# 文件系统已经等于分区大小时它什么都不做。
+echo "根设备 $DEV，扩容到分区大小..."
+resize2fs "$DEV" || { echo "resize2fs 失败（不改 stamp，下次启动再试）"; exit 1; }
+
+df -h / | tail -1
+touch /var/lib/.rootfs-resized
