@@ -287,7 +287,9 @@ jobs:
           # 标签与标题按发行版派生：单发行版 MSM8916-Debian13-37 /
           # MSM8916-Ubuntu2604-37；同跑两个则 MSM8916-Debian13-Ubuntu2604-37
           tag: MSM8916-${{ needs.setup.outputs.distro_tags }}-${{ github.run_number }}
-          name: MSM8916 ${{ needs.setup.outputs.distro_labels }} · Ninethree 构建 #${{ github.run_number }}
+          # 整串要加引号：否则 " #" 之后会被 YAML 当成注释，
+          # 标题会变成「… · Ninethree 构建」，#1 丢失（#1 实测踩到）
+          name: "MSM8916 ${{ needs.setup.outputs.distro_labels }} · Ninethree 构建 #${{ github.run_number }}"
           body: |
             MSM8916 系列的 Debian / Ubuntu 服务器镜像 · **Ninethree** 构建。
 

@@ -35,6 +35,14 @@ if [ ! -d "$G" ]; then
 
   mkdir -p "$G/functions/acm.usb0"
   mkdir -p "$G/functions/rndis.usb0"
+
+  # 固定 MAC，**必须在 ln -sf 链接进配置之前写**。
+  # configfs 里函数一旦被 link 到 configs/c.1，host_addr / dev_addr 就变成
+  # 只读（EBUSY），写不进去 —— 而 2>/dev/null || true 会把错误吞掉，
+  # 表现就是「明明写了却还是随机 MAC」（#1 实机验证过）。
+  # 用 02: 开头的本地管理地址，避免和真实厂商 OUI 撞车。
+  echo "${RNDIS_HOST_MAC:-02:1d:9c:4d:00:01}" > "$G/functions/rndis.usb0/host_addr"
+  echo "${RNDIS_DEV_MAC:-02:1d:9c:4d:00:02}"  > "$G/functions/rndis.usb0/dev_addr"
   # Windows 要认成网卡，得给 RNDIS 的 os_desc 打上这两个 ID
   echo "RNDIS"   > "$G/functions/rndis.usb0/os_desc/interface.rndis/compatible_id"      2>/dev/null || true
   echo "5162001" > "$G/functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id" 2>/dev/null || true
@@ -45,13 +53,6 @@ if [ ! -d "$G" ]; then
   # 表现为驱动装上了但「该设备无法启动 (Code 10)」。
   ln -sf "$G/functions/rndis.usb0" "$G/configs/c.1/"
   ln -sf "$G/functions/acm.usb0"   "$G/configs/c.1/"
-
-  # 固定 MAC。默认不写这两个文件时内核每次开机随机生成宿主 MAC，
-  # 于是 Windows 每次都当成新网卡、重新 DHCP、拿到不同 IP，
-  # 已有的 SSH 连接就会断。固定之后配合 dnsmasq 的 dhcp-host 就能稳住地址。
-  # 用 02: 开头的本地管理地址，避免和真实厂商 OUI 撞车。
-  echo "${RNDIS_HOST_MAC:-02:1d:9c:4d:00:01}" > "$G/functions/rndis.usb0/host_addr" 2>/dev/null || true
-  echo "${RNDIS_DEV_MAC:-02:1d:9c:4d:00:02}"  > "$G/functions/rndis.usb0/dev_addr"  2>/dev/null || true
 
   # Windows 只有在提供 MS OS 描述符时才会自动给 RNDIS 接口加载驱动。
   # 只写 compatible_id 不够 —— 必须把 os_desc/use 打开、给出 b_vendor_code

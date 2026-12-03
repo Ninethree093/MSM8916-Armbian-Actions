@@ -194,6 +194,22 @@ for d in "$REPO/scripts/overlay/common" "$REPO/scripts/overlay/distro/$SUITE" "$
   fi
 done
 
+# systemd 单元自检：每个 .service / .conf 的第一个有效行必须是 [Section]。
+# 少了段头，systemd 会静默忽略整段指令 —— 而 DropInPaths 照样列出文件、
+# systemctl cat 也照样打印原文，看上去完全正常（#1 的 rmtfs drop-in 就这么
+# 白装了一版）。这里提前拦住。
+log "校验 systemd 单元格式"
+bad=0
+for f in $(find "$OUT/etc/systemd/system" -type f \( -name '*.service' -o -name '*.conf' \) 2>/dev/null); do
+    first=$(grep -m1 -vE '^\s*(#|$)' "$f" 2>/dev/null || true)
+    case "$first" in
+        \[*) ;;
+        *) echo "::error::$f 第一个有效行不是 [Section]：$first"; bad=$((bad+1)) ;;
+    esac
+done
+[ "$bad" -eq 0 ] || exit 1
+echo "  ✓ systemd 单元格式正常"
+
 # overlay 是用 cp -a 拷进去的，会把 CI runner 的 uid（1001）一起带过来。
 # 问题有两个：
 #   1) NetworkManager 对 system-connections 下的文件不仅要求 0600，
