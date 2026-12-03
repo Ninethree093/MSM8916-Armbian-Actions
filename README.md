@@ -249,6 +249,32 @@ ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}="1"
 > 本仓库作者自用机就是这种情况：`/dev/wwan*` 不存在、`remoteproc` 只有 WCNSS，
 > 但 **WiFi 走的是另一个协处理器，完全不受影响**。
 
+## 预装软件：fn-knock
+
+镜像默认预装 [fn-knock](https://github.com/kci-lnk/fn-knock-turborepo) —— 自托管安全网关
+（反向代理 + 认证 + WAF + DDNS + 内网穿透），Rust + Go + Vue，**运行时不需要 Node.js**，
+数据用内置 SQLite。
+
+| 项 | 值 |
+| --- | --- |
+| 管理面板 | `http://<设备IP>:7991`（首次访问设置管理密码） |
+| 业务入口 | `7999` |
+| 内部端口 | 7998 / 7997 / 7996（只监听 127.0.0.1） |
+| 安装位置 | `/opt/fn-knock/<版本>`，`current` 软链指向它 |
+| 数据 | `/var/lib/fn-knock` |
+| 命令行 | `knock`（服务管理、端口配置、更新、日志） |
+
+**为什么不跑官方 install.sh**：它要求 `/run/systemd/system` 存在、且从 `/dev/tty`
+读菜单选项，CI 的 chroot 里两条都不满足。好在发布包里带齐了成品
+（`bin/`、`config/fn-knock.env`、`systemd/fn-knock.service`、`release.json`），
+构建时按官方安装后的最终布局铺一遍即可，等价于「装好但没启动」。
+
+版本：构建时从 `cdn.fnknock.cn/linux/latest/arm64.env` 取最新版并校验 SHA256，
+可用 `FN_KNOCK_VERSION` 固定版本、`WITH_FN_KNOCK=false` 跳过。
+
+> ⚠️ **别把 7991 直接暴露到公网**（官方也这么警告）。远程管理请走 VPN，
+> 或用 fn-knock 自己配带 HTTPS 和访问控制的反向代理。
+
 ## 当前状态
 
 **M1 已实机跑通**（jz02v10 + 屏蔽 modem 的 aboot）：

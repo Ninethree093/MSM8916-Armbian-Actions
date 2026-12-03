@@ -155,6 +155,14 @@ if [ -d "$REPO/firmware/wcnss" ]; then
   [ "$n" -ge 9 ] || { echo "::error::WCNSS 固件不全，WiFi 起不来"; exit 1; }
 fi
 
+# ---- 3.7 fn-knock（用户要求默认预装）----
+if [ "${WITH_FN_KNOCK:-true}" = "true" ]; then
+  log "预装 fn-knock"
+  OUT="$OUT" REPO="$REPO" bash "$REPO/scripts/install-fn-knock.sh"
+else
+  echo "  按参数跳过 fn-knock"
+fi
+
 # ---- 4. overlay ----
 log "铺 overlay：common → distro → device"
 for d in "$REPO/scripts/overlay/common" "$REPO/scripts/overlay/distro/$SUITE" "$REPO/scripts/overlay/device/$BOARD"; do
@@ -217,6 +225,8 @@ systemctl enable usb-mode.service >/dev/null 2>&1 || true
 systemctl enable wifi-ap.service >/dev/null 2>&1 || true
 # 4G：ModemManager 管模组，rmtfs 提供基带文件服务（读 modemst/fsg 分区）。
 # 刷了屏蔽 modem 的 aboot 的机器上这些服务会空转，但不影响其它功能。
+# fn-knock：安全网关（反代 + 认证 + WAF + 隧道），管理面板 7991，业务入口 7999
+systemctl enable fn-knock.service >/dev/null 2>&1 || true
 systemctl enable ModemManager.service >/dev/null 2>&1 || true
 systemctl enable rmtfs.service >/dev/null 2>&1 || true
 
@@ -296,6 +306,8 @@ cat > /etc/motd <<MOTD
   WiFi 热点  : MSM8916-Ninethree / 12345678
                连上后设备地址 192.168.101.1（与 USB 的 100 网段分开）
                想改连路由器：wifi-mode client 然后用 nmtui
+
+  fn-knock   : http://<设备IP>:7991（首次访问设置管理密码）
 
   USB 模式   : usb-mode host   切主机（插 USB 网卡）
                usb-mode device 切回设备模式（默认，192.168.100.1）
