@@ -612,6 +612,80 @@ echo 'Acquire::Languages "none";' > /etc/apt/apt.conf.d/99no-translations.conf
 > 同时运行、抢同一个 UART，表现是串口输出乱码、提示符重复。现在 mask 掉后者。
 
 
+## WiFi 热点的实测性能与调优
+
+这部分是实机调出来的，数字都是同一台设备（jz02v10）配同一部手机（OPPO-A5）
+在同一位置测的。
+
+### 默认配置的问题
+
+最初用 **wpa_supplicant 的 AP 模式**（因为 NetworkManager 的 AP 激活在
+wcn36xx 上必然 supplicant-timeout）。结果：
+
+```
+信号    : -48 dBm（很强，说明射频和校准都没问题）
+延迟    : avg 15.8ms / max 94.6ms / mdev 28.5
+丢包    : 15%
+速率    : 一路塌到 1.0 Mbps
+```
+
+### 调到可用：换 hostapd + dtim_period=1
+
+| 改动 | 作用 |
+| --- | --- |
+| wpa_supplicant → **hostapd** | 才能控制 DTIM / beacon / HT |
+| **`dtim_period=1`** | 最关键的一条。默认 DTIM=2 时 AP 会为休眠客户端缓冲帧，延迟窜到 100ms+ |
+| 信道 6 → **11** | 6 是最拥挤的默认值 |
+| `ht_capab=[SHORT-GI-20]` | HT 开着没有副作用（见下），**但不能写 `RX-STBC*`**，wcn36xx 不支持，hostapd 会拒绝启动 |
+
+调完：
+
+```
+延迟    : 6ms
+丢包    : 0%
+下行    : 8-13 Mbps
+上行    : 20-29 Mbps
+```
+
+### 为什么下行只有上行的一半
+
+采样 `iw dev wlan0 station dump` 100 秒（速率在 MCS 0-5 之间跳）：
+
+```
+retries : 0    全程
+failed  : 0    全程
+spurious: 56   全程没增长（那 56 次是断连时的残留，不是负载产生的）
+load    : 0.41 峰值
+```
+
+链路干净、CPU 只用了一半，所以不是丢包也不是算力问题。真实原因是
+**wcn36xx 的 AP 发送方向没有帧聚合**：26-52 Mbps 的 PHY 只跑出 10 Mbps
+（效率 25-40%），而接收方向能到 60-80%。
+
+**这是驱动层面的天花板，配置改不动。** 社区那些 OpenWrt 固件用同一个驱动，
+AP 性能一样差。
+
+### 所以热点的定位
+
+- **应急通道**：没网线时能连上看一眼，够用
+- **不要指望当主力 AP**：下行约 10 Mbps
+- 要稳定高速：用 **USB 网卡（host 模式，实测跑满 100Mbps）**，或把设备切成
+  **STA 模式**（`wifi-mode client`）连主路由，热点交给路由器
+
+### 复现调优过程
+
+```sh
+iw dev wlan0 station dump        # 看 signal / bitrate / retries / failed
+iw dev wlan0 survey dump         # 看信道噪声（wcn36xx 的数字不太可信）
+dmesg | grep -c Spurious         # 采样前后对比，判断 TX 是否有问题
+cat /proc/loadavg                # 排除 CPU 瓶颈
+```
+
+> 教训：判断"驱动有问题"要看**增量**，不能看累计值。我一开始看到
+> `Spurious TX complete` 刷屏就断定 TX 路径失效，后来对比采样前后计数
+> 才发现那 56 条是断连时的残留，全程一条没新增 —— 差点因此关掉 HT，
+> 把简单问题搞复杂。
+
 ## 系统更新
 
 分三层，不要混为一谈：

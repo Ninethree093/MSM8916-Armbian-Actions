@@ -1,5 +1,5 @@
 [Unit]
-Description=WiFi hotspot (wpa_supplicant AP) on wlan0
+Description=WiFi hotspot (hostapd) on wlan0
 After=network-pre.target NetworkManager.service
 Wants=NetworkManager.service
 
@@ -8,6 +8,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/wifi-ap-setup
 ExecStop=/usr/bin/pkill -F /run/dnsmasq-wlan.pid
+ExecStop=/usr/bin/pkill -F /run/hostapd-wlan.pid
 ExecStop=/usr/bin/pkill -f "wpa_supplicant -B -Dnl80211 -iwlan0"
 
 [Install]

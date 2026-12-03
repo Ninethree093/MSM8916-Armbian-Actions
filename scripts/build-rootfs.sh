@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,docker-cli,docker-compose,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged,cockpit-sosreport,curl,wget,rsync,htop,qrtr-tools"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,docker-cli,docker-compose,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged,cockpit-sosreport,curl,wget,rsync,htop,qrtr-tools,hostapd"
 
 # 包名预检：一个名字写错就会在 apt 阶段白跑几分钟。
 # （#33 就是栽在 docker-compose-v2 / cockpit-files 这两个不存在的包名上）
@@ -285,6 +285,9 @@ systemctl enable usb-mode.service >/dev/null 2>&1 || true
 # （实机验证 NM 的 AP 激活在 wcn36xx 上必然 supplicant-timeout，而同样的配置
 #   手动 wpa_supplicant 能起来、电脑也能扫到 SSID）
 systemctl enable wifi-ap.service >/dev/null 2>&1 || true
+# hostapd 由 wifi-ap-setup 直接拉起（带自己的 -P pidfile 和配置），
+# 不用发行版那个 hostapd.service（它默认要求 /etc/hostapd/hostapd.conf）。
+systemctl disable hostapd.service >/dev/null 2>&1 || true
 # 热点客户端的 NAT / 转发放行（必须在 docker 之后应用，见单元文件注释）
 systemctl enable hotspot-nat.service >/dev/null 2>&1 || true
 # 4G：ModemManager 管模组，rmtfs 提供基带文件服务（读 modemst/fsg 分区）。

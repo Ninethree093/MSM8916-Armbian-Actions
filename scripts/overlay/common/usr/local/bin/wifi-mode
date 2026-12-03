@@ -1,8 +1,8 @@
 #!/bin/sh
 # wifi-mode —— 切换板载 WiFi 的「热点」与「客户端」两种身份
 #
-# 为什么需要这个命令：热点是用 wpa_supplicant 直接起的（NM 的 AP 模式在
-# wcn36xx 上会 supplicant-timeout），所以热点模式下必须让 NM 别管 wlan0。
+# 为什么需要这个命令：热点是用 hostapd 直接起的（NM 的 AP 模式在 wcn36xx 上
+# 会 supplicant-timeout），所以热点模式下必须让 NM 别管 wlan0。
 # 想改成连路由器（nmtui）就得先切回 client 模式，把 wlan0 还给 NM。
 #
 # 用法：
@@ -12,7 +12,7 @@
 
 set -eu
 IF=wlan0
-CONF=/etc/wpa_supplicant/ap.conf
+CONF=/etc/hostapd/wlan-ap.conf
 
 show() {
     echo "wifi-ap.service : $(systemctl is-active wifi-ap.service 2>/dev/null || echo unknown)"
@@ -36,7 +36,8 @@ case "${1:-}" in
     client)
         systemctl stop wifi-ap.service 2>/dev/null || true
         pkill -F /run/dnsmasq-wlan.pid 2>/dev/null || true
-        pkill -f "wpa_supplicant -B -Dnl80211 -i$IF -c $CONF" 2>/dev/null || true
+        pkill -F /run/hostapd-wlan.pid 2>/dev/null || true
+        pkill -f "wpa_supplicant -B -Dnl80211 -i$IF" 2>/dev/null || true
         sleep 1
         ip addr flush dev "$IF" 2>/dev/null || true
         ip link set "$IF" down 2>/dev/null || true

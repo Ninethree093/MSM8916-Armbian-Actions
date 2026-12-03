@@ -1,10 +1,20 @@
 #!/bin/sh
-# 用 wpa_supplicant 起热点（不走 NetworkManager），并开 dnsmasq 发地址。
+# 用 hostapd 起热点（不走 NetworkManager），并开 dnsmasq 发地址。
+#
+# 为什么从 wpa_supplicant 换成 hostapd：wpa_supplicant 的 AP 实现不暴露
+# DTIM / beacon / HT 这些参数，而它们在 wcn36xx 上直接决定体验。
+# 实测（jz02v10 + OPPO-A5，同一位置同一手机）：
+#   wpa_supplicant + 默认 DTIM : 延迟 30~180ms，丢包 15%
+#   hostapd + dtim_period=1    : 延迟 6~8ms，丢包 0
+#
+# 保留 wpa_supplicant 的 ap.conf 作为兜底：万一某个机型上 hostapd 起不来，
+# 退回老路径至少热点是通的（性能差但能用）。
 set -eu
 
 IF=wlan0
 ADDR=192.168.101.1/24
-CONF=/etc/wpa_supplicant/ap.conf
+CONF=/etc/hostapd/wlan-ap.conf
+FALLBACK=/etc/wpa_supplicant/ap.conf
 
 [ -e "/sys/class/net/$IF" ] || { echo "没有 $IF（WiFi 驱动没起来）"; exit 0; }
 [ -f "$CONF" ] || { echo "缺少 $CONF"; exit 1; }
@@ -17,16 +27,34 @@ iw dev "$IF" set type __ap 2>/dev/null || true
 ip link set "$IF" up
 ip addr add "$ADDR" dev "$IF" 2>/dev/null || true
 
-# 清掉可能残留的实例再起，避免端口/接口占用
-pkill -f "wpa_supplicant -B -Dnl80211 -i$IF -c $CONF" 2>/dev/null || true
+# 清掉可能残留的实例再起，避免接口被占用
+pkill -F /run/hostapd-wlan.pid 2>/dev/null || true
+pkill -f "wpa_supplicant -B -Dnl80211 -i$IF" 2>/dev/null || true
 pkill -F /run/dnsmasq-wlan.pid 2>/dev/null || true
 sleep 1
 
-wpa_supplicant -B -Dnl80211 -i"$IF" -c "$CONF"
-sleep 1
+started=0
+if hostapd -B -P /run/hostapd-wlan.pid "$CONF" 2>/dev/null; then
+    sleep 3
+    # hostapd -B 只是"把进程放后台"，起来后也可能因为驱动不支持某个能力
+    # 而立即退出（比如 ht_capab 里写了不支持的项）。所以校验一下 ssid。
+    if iw dev "$IF" info 2>/dev/null | grep -q 'ssid '; then
+        started=1
+        echo "热点已启动（hostapd）"
+    fi
+fi
+
+if [ "$started" -eq 0 ]; then
+    echo "hostapd 没起来，退回 wpa_supplicant（性能会差一些）" >&2
+    pkill -F /run/hostapd-wlan.pid 2>/dev/null || true
+    if [ -f "$FALLBACK" ]; then
+        wpa_supplicant -B -Dnl80211 -i"$IF" -c "$FALLBACK" 2>/dev/null || true
+        sleep 2
+    fi
+fi
 
 dnsmasq --interface="$IF" --bind-interfaces \
         --dhcp-range=192.168.101.10,192.168.101.100,255.255.255.0,12h \
         --pid-file=/run/dnsmasq-wlan.pid --except-interface=lo
 
-echo "热点已启动：ssid=$(iw dev "$IF" info 2>/dev/null | awk '/ssid/{print $2}') 地址=${ADDR%/*}"
+echo "热点就绪：ssid=$(iw dev "$IF" info 2>/dev/null | awk '/ssid/{print $2}') 地址=${ADDR%/*}"
