@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator"
 
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
@@ -234,7 +234,17 @@ systemctl enable getty@ttyMSM0.service >/dev/null 2>&1 || true
 # 用它就能登录，不依赖网络 —— 无网络时唯一的救命入口
 systemctl enable getty@ttyGS0.service >/dev/null 2>&1 || true
 
-# 时区设成东八区（chroot 里没有 dbus，不能用 timedatectl）
+# zram：把一半内存压成 swap。464MB 的机器上，apt/dpkg 装大包时
+# 内存峰值很容易打满，没有 swap 会直接 OOM 掉服务。
+# swappiness 调高是因为 zram 就是内存，换出代价远低于磁盘 swap。
+mkdir -p /etc/systemd
+cat > /etc/systemd/zram-generator.conf <<'ZRAM'
+[zram0]
+zram-size = min(ram / 2, 1024)
+compression-algorithm = lzo-rle
+ZRAM
+printf 'vm.swappiness=100\n' > /etc/sysctl.d/99-zram.conf
+
 # 系统语言：中文（生成 zh_CN.UTF-8 并设为默认）
 if command -v locale-gen >/dev/null 2>&1; then
     if [ -f /etc/locale.gen ]; then
