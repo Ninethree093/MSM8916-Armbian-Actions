@@ -1,0 +1,55 @@
+#!/bin/sh
+# wifi-mode —— 切换板载 WiFi 的「热点」与「客户端」两种身份
+#
+# 为什么需要这个命令：热点是用 wpa_supplicant 直接起的（NM 的 AP 模式在
+# wcn36xx 上会 supplicant-timeout），所以热点模式下必须让 NM 别管 wlan0。
+# 想改成连路由器（nmtui）就得先切回 client 模式，把 wlan0 还给 NM。
+#
+# 用法：
+#   wifi-mode            看当前状态
+#   wifi-mode ap         开热点（192.168.101.1，ssid 见 ap.conf）
+#   wifi-mode client     切客户端，之后可以用 nmtui 连 WiFi
+
+set -eu
+IF=wlan0
+CONF=/etc/wpa_supplicant/ap.conf
+
+show() {
+    echo "wifi-ap.service : $(systemctl is-active wifi-ap.service 2>/dev/null || echo unknown)"
+    echo "NM 托管 $IF     : $(nmcli -g GENERAL.NM-MANAGED device show "$IF" 2>/dev/null || echo '?')"
+    if iw dev "$IF" info >/dev/null 2>&1; then
+        echo "接口状态       : $(iw dev "$IF" info | awk '/type/{t=$2} /ssid/{s=$2} END{printf "type=%s ssid=%s", t, (s?s:"-")}')"
+    fi
+    for a in $(ip -4 -br addr show "$IF" 2>/dev/null | awk '{print $3}'); do
+        echo "IPv4           : $a"
+    done
+    echo "dnsmasq(热点)  : $(pgrep -F /run/dnsmasq-wlan.pid >/dev/null 2>&1 && echo 运行中 || echo 未运行)"
+}
+
+case "${1:-}" in
+    ''|status) show ;;
+    ap)
+        systemctl restart wifi-ap.service
+        sleep 2
+        show
+        ;;
+    client)
+        systemctl stop wifi-ap.service 2>/dev/null || true
+        pkill -F /run/dnsmasq-wlan.pid 2>/dev/null || true
+        pkill -f "wpa_supplicant -B -Dnl80211 -i$IF -c $CONF" 2>/dev/null || true
+        sleep 1
+        ip addr flush dev "$IF" 2>/dev/null || true
+        ip link set "$IF" down 2>/dev/null || true
+        iw dev "$IF" set type managed 2>/dev/null || true
+        ip link set "$IF" up 2>/dev/null || true
+        nmcli device set "$IF" managed yes 2>/dev/null || true
+        sleep 2
+        echo "已切到客户端模式，现在可以："
+        echo "    nmtui            # 选 Activate a connection 连 WiFi"
+        echo "    nmcli device wifi list"
+        ;;
+    *)
+        echo "用法: wifi-mode [ap|client|status]" >&2
+        exit 1
+        ;;
+esac

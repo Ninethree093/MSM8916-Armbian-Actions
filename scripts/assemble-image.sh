@@ -151,7 +151,7 @@ rootfs UUID   : ${UUID}
    ③ USB 串口（最可靠，不依赖网络）
       电脑上出现一个 COM 口，波特率随意，直接是登录终端
 
-   默认账号 root / 1234（user / 1，带 sudo）。
+   默认账号 root / 12345678（user / 12345678，带 sudo）。
 
 刷 boot.img（内核 + 设备树 + 命令行，Android boot image 格式）：
      fastboot flash boot boot-${NAME}.img
@@ -161,7 +161,7 @@ rootfs UUID   : ${UUID}
   - extlinux.conf：内核在 rootfs 的 /boot，lk2nd 读配置加载
   用 boot.img 时 root= 命令行已内嵌，与 extlinux.conf 里的 UUID 一致。
 
-默认账号：root / 1234，user / 1（user 有 sudo）。首次登录后请立即修改。
+默认账号：root / 12345678，user / 12345678（user 有 sudo）。首次登录后请立即修改。
 
 Windows 用户注意（重要）
 ------------------------------------------------

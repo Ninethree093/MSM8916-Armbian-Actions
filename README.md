@@ -84,7 +84,7 @@ zstd -d msm8916-debian-trixie-jz02v10.img.zst
 fastboot flash rootfs msm8916-debian-trixie-jz02v10.img
 
 # 3) 重启后约 30 秒，电脑上出现新网卡
-ssh root@192.168.100.1      # root/1234，或 user/1（有 sudo）
+ssh root@192.168.100.1      # root / 12345678，或 user / 12345678（有 sudo）
 ```
 
 `root=` 用的是**文件系统 UUID**，不是 `/dev/mmcblk0pN`——各机型的 GPT 分区号并不统一，

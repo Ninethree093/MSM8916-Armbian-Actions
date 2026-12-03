@@ -1,0 +1,32 @@
+#!/bin/sh
+# 用 wpa_supplicant 起热点（不走 NetworkManager），并开 dnsmasq 发地址。
+set -eu
+
+IF=wlan0
+ADDR=192.168.101.1/24
+CONF=/etc/wpa_supplicant/ap.conf
+
+[ -e "/sys/class/net/$IF" ] || { echo "没有 $IF（WiFi 驱动没起来）"; exit 0; }
+[ -f "$CONF" ] || { echo "缺少 $CONF"; exit 1; }
+
+# 让 NM 别碰这个接口，否则它会一直尝试把它当 STA 连出去
+nmcli device set "$IF" managed no 2>/dev/null || true
+
+ip link set "$IF" down 2>/dev/null || true
+iw dev "$IF" set type __ap 2>/dev/null || true
+ip link set "$IF" up
+ip addr add "$ADDR" dev "$IF" 2>/dev/null || true
+
+# 清掉可能残留的实例再起，避免端口/接口占用
+pkill -f "wpa_supplicant -B -Dnl80211 -i$IF -c $CONF" 2>/dev/null || true
+pkill -F /run/dnsmasq-wlan.pid 2>/dev/null || true
+sleep 1
+
+wpa_supplicant -B -Dnl80211 -i"$IF" -c "$CONF"
+sleep 1
+
+dnsmasq --interface="$IF" --bind-interfaces \
+        --dhcp-range=192.168.101.10,192.168.101.100,255.255.255.0,12h \
+        --pid-file=/run/dnsmasq-wlan.pid --except-interface=lo
+
+echo "热点已启动：ssid=$(iw dev "$IF" info 2>/dev/null | awk '/ssid/{print $2}') 地址=${ADDR%/*}"

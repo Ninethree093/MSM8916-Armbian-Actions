@@ -211,6 +211,11 @@ done
 
 # USB gadget 开机自启
 systemctl enable usb-mode.service >/dev/null 2>&1 || true
+# 热点：用 wpa_supplicant 直接起，不走 NM 的 AP 模式
+# （实机验证 NM 的 AP 激活在 wcn36xx 上必然 supplicant-timeout，而同样的配置
+#   手动 wpa_supplicant 能起来、电脑也能扫到 SSID）
+systemctl enable wifi-ap.service >/dev/null 2>&1 || true
+
 # 首次启动扩容根文件系统（镜像按最小体积做，分区通常大得多）
 systemctl enable resize-rootfs.service >/dev/null 2>&1 || true
 # 时间同步：没有它时钟会停在 2026-04-13，apt/TLS 全部受影响
@@ -275,7 +280,8 @@ cat > /etc/motd <<MOTD
                插上电脑约 30 秒后出现，直接 ssh root@192.168.100.1
 
   WiFi 热点  : MSM8916-Ninethree / 12345678
-               连上后设备地址 192.168.101.1（与 USB 的 68 网段分开）
+               连上后设备地址 192.168.101.1（与 USB 的 100 网段分开）
+               想改连路由器：wifi-mode client 然后用 nmtui
 
   USB 模式   : usb-mode host   切主机（插 USB 网卡）
                usb-mode device 切回设备模式（默认，192.168.100.1）
