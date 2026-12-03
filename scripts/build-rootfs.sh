@@ -334,12 +334,42 @@ printf '%s\n' 'if [ -n "$PS1" ] && [ "${SHLVL:-1}" = "1" ] && command -v fastfet
               'fi' > /etc/profile.d/90-fastfetch.sh
 chmod 644 /etc/profile.d/90-fastfetch.sh
 
-# 镜像内 apt 源换成阿里（构建时用的 $MIRROR 未必等于镜像里该用的那个）
-for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources; do
-    [ -e "$f" ] || continue
-    sed -i 's|http://deb.debian.org/debian|https://mirrors.aliyun.com/debian|g; \
-            s|http://deb.debian.org/debian-security|https://mirrors.aliyun.com/debian-security|g' "$f" 2>/dev/null || true
-done
+# 镜像内的 apt 源：显式写一份，而不是 sed 改 mmdebstrap 留下的那份。
+# 原因是 mmdebstrap 只写 `$SUITE main` 一行 —— 没有 updates、没有 security，
+# 等于装完就再也收不到安全更新（#1~#2 的镜像就是这个状态）。
+# 另外实测阿里云对作者这条线路只有 0.36 MB/s，华为云 9.4 MB/s，差 26 倍。
+case "$DISTRO" in
+  ubuntu)
+    SECMIRROR="$MIRROR"
+    COMPONENTS="main universe"
+    KEYRING=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+    ;;
+  *)
+    # Debian 的安全仓库是独立的 /debian-security
+    SECMIRROR="${MIRROR%/debian}/debian-security"
+    COMPONENTS="main"
+    KEYRING=/usr/share/keyrings/debian-archive-keyring.gpg
+    ;;
+esac
+
+if [ -f "$KEYRING" ]; then
+    SIGNED="[signed-by=$KEYRING] "
+else
+    SIGNED=""
+fi
+
+rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+{
+    echo "deb ${SIGNED}${MIRROR} ${SUITE} ${COMPONENTS}"
+    echo "deb ${SIGNED}${MIRROR} ${SUITE}-updates ${COMPONENTS}"
+    echo "deb ${SIGNED}${SECMIRROR} ${SUITE}-security ${COMPONENTS}"
+} > /etc/apt/sources.list
+echo "  apt 源：$MIRROR（含 ${SUITE}-updates / ${SUITE}-security）"
+
+# 关掉 Translation-* 索引。实测 apt update 要下 6.4MB 的 Translation-en，
+# 在 A53 上还要花 4 秒 CPU 解压，纯浪费 —— 关掉后 apt update 从 30s 降到 22s。
+# 注意文件名必须以 .conf 结尾，apt.conf.d 只读 *.conf（这条踩过）。
+echo 'Acquire::Languages "none";' > /etc/apt/apt.conf.d/99no-translations.conf
 
 # tzdata 不一定在 minbase 里，没有就跳过（否则会留一个悬空链接）
 if [ -e /usr/share/zoneinfo/Asia/Shanghai ]; then

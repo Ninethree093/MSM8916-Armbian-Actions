@@ -507,6 +507,51 @@ restart 等 usb-gadget 启动，而 usb-gadget 排在 usb-mode 之后 → 等 us
 另外给 `usb-mode.service` 加了 `TimeoutStartSec=20` —— 万一将来又出现类似阻塞，
 最多拖 20 秒，不会把系统拖死。
 
+## 软件源：为什么用华为云，以及为什么要补 security
+
+镜像是从 Debian/Ubuntu 官方源 bootstrap 的，但装好之后 apt 用的是国内镜像。
+选哪个不是拍脑袋定的，是实测出来的（同一时刻、同一台设备的真实下载速度）：
+
+| 源 | 设备上实测 |
+| --- | --- |
+| **阿里云** | **0.36 MB/s**（9.2MB 索引要 25.7 秒） |
+| 华为云 | 9.40 MB/s |
+| 清华 TUNA | 7.27 MB/s |
+| 腾讯云 | 6.75 MB/s |
+| 中科大 | 3.08 MB/s |
+
+阿里云对作者这条线路慢了 **26 倍**。用电脑测同样的 URL 得到 0.36 MB/s，
+说明不是设备的问题，是这条线路到阿里的路由差。
+
+> 结论：**换源前先测**。不同地区、不同运营商的最优源完全不同，
+> 拿别人的推荐直接套很容易踩坑。
+
+### 顺带修掉的一个更严重的问题
+
+`mmdebstrap` 只会在 `/etc/apt/sources.list` 里写一行：
+
+```
+deb https://<mirror>/debian trixie main
+```
+
+**没有 `trixie-updates`，也没有 `trixie-security`** —— 也就是说系统装完就再也
+收不到安全更新了。前几版镜像都是这个状态，属于设计缺陷，现已改成显式生成
+三行（主仓库 / updates / security）。
+
+### 关掉 Translation 索引
+
+`apt update` 默认会额外下载 6.4MB 的 `Translation-en`。在 4×A53 上光解压就要
+4 秒 CPU，纯浪费。加一条配置即可：
+
+```sh
+echo 'Acquire::Languages "none";' > /etc/apt/apt.conf.d/99no-translations.conf
+```
+
+实测 `apt update`：17.0MB / 30.7s → **10.2MB / 22.4s**。
+
+> 文件名必须以 `.conf` 结尾——`apt.conf.d` 只读 `*.conf`，写成别的名字
+> 会静默忽略（这条也踩过）。
+
 ## 系统更新
 
 分三层，不要混为一谈：
