@@ -35,7 +35,7 @@ NAME="msm8916-${DISTRO}-${SUITE}-${BOARD}"
 log "写 extlinux.conf（devicetree=$DTB, root=UUID=$UUID）"
 sudo mkdir -p "$ROOTFS/boot/extlinux"
 sudo tee "$ROOTFS/boot/extlinux/extlinux.conf" >/dev/null <<EOF
-# 由 MSM8916-Armbian-Actions 生成
+# 由 MSM8916-Linux-Actions 生成
 # lk2nd 读这份配置来决定加载哪个内核和设备树
 DEFAULT msm8916
 PROMPT 1

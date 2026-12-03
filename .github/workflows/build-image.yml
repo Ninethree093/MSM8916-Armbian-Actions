@@ -1,6 +1,8 @@
-name: Build_MSM8916_Armbian
+name: Build_MSM8916_Linux
 
 # 给 MSM8916（OpenStick 4G 棒子）构建 Debian / Ubuntu 服务器镜像。
+#
+# 注意：产物是 Debian/Ubuntu 定制系统，不是 Armbian 衍生版（详见 README）。
 #
 # 结构沿用 MSM8916-ImmortalWrt-Actions 里验证过的那套：
 #   setup 读配置表算矩阵 → kernel 只编一次 → image 按发行版×机型并行 → publish 汇总发布
@@ -251,8 +253,8 @@ jobs:
         if: steps.pack.outputs.count != '0'
         uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd  # v1.21.0
         with:
-          tag: MSM8916-Armbian-${{ github.run_number }}
-          name: MSM8916 Armbian · Ninethree 构建 #${{ github.run_number }}
+          tag: MSM8916-Linux-${{ github.run_number }}
+          name: MSM8916 Linux · Ninethree 构建 #${{ github.run_number }}
           body: |
             MSM8916 系列的 Debian / Ubuntu 服务器镜像 · **Ninethree** 构建。
 

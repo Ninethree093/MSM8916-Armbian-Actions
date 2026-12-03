@@ -1,6 +1,13 @@
-# MSM8916-Armbian-Actions
+# MSM8916-Linux-Actions
 
 给 **高通 msm8916（OpenStick 系列 4G 棒子）** 构建 **Debian / Ubuntu 服务器版**镜像。
+
+> **这不是 Armbian。** 产物是从 Debian / Ubuntu 官方源 bootstrap 出来的定制系统，
+> 里面**没有任何 `armbian-*` 包**（没有 `armbian-config`、没有 BSP、没有 `armbianEnv.txt`）。
+> 仓库名里的 "Armbian" 是历史遗留，已改为 `Linux`。和
+> [ophub/amlogic-s9xxx-armbian](https://github.com/ophub/amlogic-s9xxx-armbian)
+> 那类项目不同 —— 它们是在 Armbian 官方系统上换内核（保留了 Armbian 的完整性），
+> 而我们是从零构建。原因见下方「为什么不是 Armbian」。
 
 和同作者的 [MSM8916-ImmortalWrt-Actions](https://github.com/Ninethree093/ImmortalWrt-MSM8916-Actions) 是两条并行的线：
 
@@ -378,6 +385,69 @@ dpanel down       # 停止
 | `Cockpit` → Docker Manager | 英文 | 容器启停/日志/终端/镜像 | 0（前端页） |
 | **`DPanel`** | **中文** | 容器 + 镜像 + 网络 + 卷 + Compose + 文件 | ~60MB |
 | `docker` 命令行 | — | 全部 | 0 |
+
+## 为什么不是 Armbian
+
+一句话：**Armbian 的价值在 BSP 层，而 msm8916 没有 BSP 可用。**
+
+Armbian 的 `armbian-bsp-cli-<board>` 是给 SBC 写的（Amlogic S905、RK3588 这类），
+里面是 GPIO、电源管理、风扇曲线等板级配置；`armbian-config` 和 `armbianEnv.txt`
+也都依赖这套。msm8916 随身 WiFi 棒不在支持列表里，套不上。
+
+想验证的话，在设备上跑：
+
+```sh
+grep PRETTY_NAME /etc/os-release      # → Debian GNU/Linux 13 (trixie)
+dpkg -l | grep -c armbian             # → 0
+ls /etc/armbian-release               # → 不存在
+```
+
+没有 BSP 层**反而是好事**：没有私有补丁，`apt` 升级不会和发行版打架，出问题
+直接对照 Debian 上游。代价是没有 `armbian-config`，那块能力由 Cockpit + DPanel
++ fn-knock 覆盖，功能上更强（Web UI、容器管理、文件管理）。
+
+## 系统更新
+
+分三层，不要混为一谈：
+
+| 层 | 怎么更新 | 要重刷吗 | 数据 |
+| --- | --- | --- | --- |
+| **用户态软件** | `apt update && apt upgrade` | 否 | 保留 |
+| **内核 + 设备树** | `fastboot flash boot boot-<新版本>.img` | 否 | 保留 |
+| **rootfs 大版本** | 重刷 rootfs 镜像 | 是 | **会清空，先备份** |
+
+### 为什么内核不走 apt
+
+内核是以裸文件形式放在 `/boot` 和 `/usr/lib/modules` 里的，**没有打包成
+`linux-image-*` deb**。所以 `apt upgrade` 不会动内核 —— 这是刻意的：
+避免 apt 在升级时把内核换成不适配这套 dts 的通用版本，直接把设备变砖。
+
+### 更新内核 = 只刷 19MB 的 boot.img
+
+```sh
+# 电脑侧
+fastboot flash boot boot-msm8916-debian-trixie-jz02v10.img
+fastboot reboot
+```
+
+rootfs 分区完全不动，你的数据、装的服务、配置全在。这是最常用的一条路径 ——
+内核升级、dts 修正（比如 USB 角色、LED 极性）都只需要这一步。
+
+### 用户态更新注意
+
+- 源已换成阿里云，`apt update` 走国内，速度正常
+- **不要** `apt full-upgrade` 跨大版本（例如 trixie → forky）：没验证过，
+  而且内核不会跟着升，容易出现用户态与内核不匹配
+- 30 天以上没更新的话，先 `apt update` 看有没有被 hold 的包
+
+### 预装软件各自更新
+
+| 软件 | 命令 |
+| --- | --- |
+| DPanel | `dpanel update`（拉新镜像重建） |
+| fn-knock | `knock` 进管理菜单，或重新执行官方安装脚本 |
+| Cockpit | 跟着 `apt upgrade` 走（Debian 包） |
+| Docker | 跟着 `apt upgrade` 走（Debian 包） |
 
 ## 当前状态
 
