@@ -146,6 +146,20 @@
 
   // ---------- DPanel ----------
 
+  // 「打开」是个 <a>，不是 <button>：button 没有 href，赋了也不生效（踩过）。
+  // 用 class 控制禁用态，href 只在真正可点时才有值。
+  function setOpen(url) {
+    if (url) {
+      dpOpen.href = url;
+      dpOpen.classList.remove("disabled");
+      dpOpen.setAttribute("aria-disabled", "false");
+    } else {
+      dpOpen.removeAttribute("href");
+      dpOpen.classList.add("disabled");
+      dpOpen.setAttribute("aria-disabled", "true");
+    }
+  }
+
   function renderDpanel() {
     // dpanel 脚本不存在（老镜像）就整块隐藏
     spawn(["test", "-x", "/usr/local/bin/dpanel"]).then(function () {
@@ -163,15 +177,12 @@
         if (st === "running") {
           dpState.textContent = "运行中";
           dpState.className = "state on";
-          dpOpen.disabled = false;
-          dpOpen.href = "http://" + location.hostname + ":8807/";
-          dpOpen.target = "_blank";
-          dpOpen.rel = "noopener noreferrer";
+          setOpen("http://" + location.hostname + ":8807/");
           dpHint.textContent = "面板地址 http://" + location.hostname + ":8807/";
         } else {
           dpState.textContent = st ? "已停止（" + st + "）" : "已停止";
           dpState.className = "state off";
-          dpOpen.disabled = true;
+          setOpen(null);
           dpHint.textContent = "容器已存在但没在跑，点「启动」即可。";
         }
         dpUp.disabled = dpBusy || st === "running";
@@ -181,7 +192,7 @@
         // inspect 失败 = 容器还没创建过（镜像也没拉）
         dpState.textContent = "未部署";
         dpState.className = "state off";
-        dpOpen.disabled = true;
+        setOpen(null);
         dpUp.disabled = dpBusy;
         dpDown.disabled = true;
         dpHint.textContent = "首次启动会从镜像源拉取 dpanel/dpanel:lite（约 80MB），需要联网。";
@@ -193,7 +204,7 @@
     dpBusy = true;
     dpUp.disabled = true;
     dpDown.disabled = true;
-    dpOpen.disabled = true;
+    setOpen(null);
     dpLog.hidden = false;
     dpLog.textContent = label + "中…\n";
 

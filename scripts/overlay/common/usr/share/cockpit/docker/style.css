@@ -46,7 +46,7 @@ h1 { font-size: 1.3rem; font-weight: 500; margin: 0; }
 
 .actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: .6rem; }
 
-button {
+button, a.btn {
   font: inherit;
   font-size: .88rem;
   padding: .35rem .9rem;
@@ -56,15 +56,16 @@ button {
   color: inherit;
   cursor: pointer;
 }
-button:hover:not([disabled]) { background: var(--pf-t--global--background--color--primary--hover, #ededed); }
-button[disabled] { opacity: .45; cursor: not-allowed; }
+button:hover:not([disabled]), a.btn:hover:not(.disabled) { background: var(--pf-t--global--background--color--primary--hover, #ededed); }
+button[disabled], a.btn.disabled { opacity: .45; cursor: not-allowed; pointer-events: none; }
+a.btn { text-decoration: none; display: inline-block; }
 
-button.primary {
+button.primary, a.btn.primary {
   background: #0066cc;
   border-color: #0066cc;
   color: #fff;
 }
-button.primary:hover:not([disabled]) { background: #004080; }
+button.primary:hover:not([disabled]), a.btn.primary:hover:not(.disabled) { background: #004080; }
 
 button.danger {
   border-color: #c9190b;
