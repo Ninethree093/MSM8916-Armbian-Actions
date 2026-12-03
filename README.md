@@ -234,20 +234,20 @@ ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}="1"
 为 77（unmanaged via udev rule）。用 `90-nm-manage-gadget.rules`（序号必须
 大于 85）清掉这个属性。
 
-## 硬件变体：屏蔽 modem 的 aboot
+## 4G / 插卡
 
-本机（jz02v10）刷的是社区改版 aboot（`aboot.mbn`），**屏蔽了 modem 以释放内存，
-代价是失去插卡/4G 能力**。这对本镜像的影响：
+**镜像默认保留 4G 能力**：装了 `modemmanager`、`libqmi-utils`、`libmbim-utils`、`rmtfs`
+并启用对应服务，内核侧 `QCOM_Q6V5_MSS` / `BAM_DMUX` / `RMNET` / `QRTR` / `WWAN`
+本来就有。
 
-- 设备树里 modem 的 remoteproc 不会起来，`/dev/wwan*` 不存在 —— 正常，无报错
-- WiFi 走的是**另一个**协处理器（WCNSS，`remoteproc0`），**不受影响**，热点和客户端都正常
-- 因此参考固件里那套 modem 固件替换、`qmi_auto_activate.sh`、SIM 切卡流程**对本机不适用**
+用 4G 还差一步：**基带固件是每台设备专属的，不能打包**。需要从自己设备的
+`modem` 分区（9008 全分区备份里的 `0.modem.fat`）取出 `image/` 下的文件，
+放到 `/lib/firmware/`。参考固件作者的教程也是这个流程。
 
-实测内存：`464MB` 总、可用 `399MB`（未跑重负载时仅用 65MB）。
-
-如果你的机器没刷这个 aboot，modem 会正常起来，但本镜像不含 4G 相关组件
-（ModemManager / libqmi / 基带固件），需要的话得另外加。
-
+> 如果你的机器刷的是社区改版 aboot（屏蔽 modem 换内存，舍弃插卡），
+> 那 4G 本来就用不了 —— 这是那个 aboot 的取舍，和本镜像无关。
+> 本仓库作者自用机就是这种情况：`/dev/wwan*` 不存在、`remoteproc` 只有 WCNSS，
+> 但 **WiFi 走的是另一个协处理器，完全不受影响**。
 
 ## 当前状态
 
@@ -263,7 +263,7 @@ ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}="1"
 | WiFi 客户端（连路由器） | ✅ | `nmcli device wifi list` 能扫到周围热点 |
 | USB 主机模式 | 待测 | `usb-mode` 需要刷入新版验证 role 文件 |
 | 根分区自动扩容 | 待验证 | `resize-rootfs.service` |
-| 4G / SIM | — | 本机 aboot 已屏蔽 modem，不适用 |
+| 4G / SIM | 🔧 | 镜像已带 ModemManager/rmtfs/libqmi；需自备基带固件（本机 aboot 屏蔽了 modem，用不了） |
 
 排查过程中确认的几个关键点（都已固化）：
 
@@ -278,7 +278,7 @@ ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}="1"
 | 阶段 | 内容 |
 | --- | --- |
 | M1 | ✅ Debian 13 + jz02v10 跑通，USB 网卡 / 串口 / 热点可用 |
-| M2 | 8 份 dtb 全部派生并逐机型验证；**不涉及 4G**（本机 modem 已屏蔽） |
+| M2 | 8 份 dtb 全部派生并逐机型验证；4G 需自备基带固件后验证 |
 | M3 | 内核单独发 Release + rootfs 缓存，换内核不必重建 rootfs |
 | M4 | Ubuntu 变体 + 中文文档 |
 

@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs"
 
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
@@ -215,6 +215,10 @@ systemctl enable usb-mode.service >/dev/null 2>&1 || true
 # （实机验证 NM 的 AP 激活在 wcn36xx 上必然 supplicant-timeout，而同样的配置
 #   手动 wpa_supplicant 能起来、电脑也能扫到 SSID）
 systemctl enable wifi-ap.service >/dev/null 2>&1 || true
+# 4G：ModemManager 管模组，rmtfs 提供基带文件服务（读 modemst/fsg 分区）。
+# 刷了屏蔽 modem 的 aboot 的机器上这些服务会空转，但不影响其它功能。
+systemctl enable ModemManager.service >/dev/null 2>&1 || true
+systemctl enable rmtfs.service >/dev/null 2>&1 || true
 
 # 首次启动扩容根文件系统（镜像按最小体积做，分区通常大得多）
 systemctl enable resize-rootfs.service >/dev/null 2>&1 || true
