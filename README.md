@@ -384,7 +384,16 @@ docker run --rm --memory 128m alpine uname -m   # 应该输出 aarch64
 | 菜单项 | 来源 | 作用 |
 | --- | --- | --- |
 | **端口** | **本项目自带** | 列出所有监听端口，HTTP 类可直接点开；标注是否仅本机、属于哪个 Docker 容器 |
-| Docker Manager | 社区 `cockpit-dockermanager` | 容器启停 / 日志 / 终端 / 镜像 |
+| **Docker** | **本项目自带** | Docker 守护进程的启动 / 停止 / 重启 + 状态与占用 |
+
+两个都是自写的，各四个文件、约 12KB、纯前端零依赖零内存。
+
+**为什么去掉了社区那个 Docker Manager**（`cockpit-dockermanager`）：
+它只做容器管理、界面纯英文，而「把 Docker 停掉省内存」这个高频操作它反而
+没有——在 464MB 的机器上，不用 Docker 时停掉能省下约 50MB 常驻。
+容器管理交给 DPanel（中文）更合适。
+
+想装回来的话：手动执行 `scripts/install-cockpit-dockermanager.sh`（脚本还留着）。
 
 「端口」这个插件是自己写的（`usr/share/cockpit/ports/`，四个文件共 12KB，
 纯前端零依赖），因为现成方案都不满足需求：

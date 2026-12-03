@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Docker</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="../base1/cockpit.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Docker 服务</h1>
+      <span id="state" class="state">读取中…</span>
+    </header>
+
+    <p class="hint">
+      这里只控制 Docker 守护进程本身。容器的增删启停用 <a id="dpanel" href="#">DPanel</a>。
+    </p>
+
+    <div class="actions">
+      <button id="btn-start" type="button" class="primary">启动</button>
+      <button id="btn-stop" type="button" class="danger">停止</button>
+      <button id="btn-restart" type="button">重启</button>
+    </div>
+
+    <p id="warn" class="warn" hidden>
+      停止 Docker 会让所有正在运行的容器一起停掉。
+    </p>
+
+    <section class="stats">
+      <div><strong id="n-containers">—</strong><span>运行中容器</span></div>
+      <div><strong id="n-images">—</strong><span>镜像</span></div>
+      <div><strong id="d-disk">—</strong><span>占用磁盘</span></div>
+      <div><strong id="d-ver">—</strong><span>版本</span></div>
+    </section>
+
+    <p id="msg" class="msg" hidden></p>
+  </div>
+</body>
+</html>

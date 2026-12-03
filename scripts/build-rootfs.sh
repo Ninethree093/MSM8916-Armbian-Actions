@@ -176,6 +176,11 @@ for f in manifest.json index.html app.js style.css; do
 done
 echo "  ✓ 端口插件就位（/usr/share/cockpit/ports）"
 
+for f in manifest.json index.html app.js style.css; do
+    [ -f "$OUT/usr/share/cockpit/docker/$f" ] || { echo "::error::缺少 Docker 插件文件 $f"; exit 1; }
+done
+echo "  ✓ Docker 启停页就位（/usr/share/cockpit/docker）"
+
 # ---- 3.75 cockpit-files（只在 trixie-backports 里）----
 if [ "${WITH_COCKPIT_FILES:-true}" = "true" ]; then
   log "安装 cockpit-files（backports）"
@@ -184,12 +189,12 @@ if [ "${WITH_COCKPIT_FILES:-true}" = "true" ]; then
 fi
 
 # ---- 3.8 Cockpit 的 Docker 管理页 ----
-if [ "${WITH_COCKPIT_DOCKER:-true}" = "true" ]; then
-  log "安装 Cockpit Docker 管理页"
-  OUT="$OUT" bash "$REPO/scripts/install-cockpit-dockermanager.sh"
-else
-  echo "  按参数跳过 cockpit-dockermanager"
-fi
+# Cockpit 的 Docker Manager（社区插件 cockpit-dockermanager）**不再预装**：
+# 它只做容器管理、界面纯英文，而「启停 Docker 守护进程」这个高频操作它反而
+# 没有。现在换成自写的 Cockpit「Docker」页（见 overlay/common/usr/share/
+# cockpit/docker），只做服务启停 + 状态展示，容器管理交给 DPanel（中文）。
+#
+# 想装回来的话：手动执行 scripts/install-cockpit-dockermanager.sh
 
 # ---- 4. overlay ----
 log "铺 overlay：common → distro → device"
