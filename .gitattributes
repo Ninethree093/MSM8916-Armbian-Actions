@@ -1,0 +1,5 @@
+# 这个仓库只服务于 Linux 设备，所有文本一律 LF。
+# Windows 上检出时如果变成 CRLF，会出两类静默故障：
+#   1) shell 脚本的反斜杠续行失效（\ 后面跟 CR 而不是换行）→ 语法错误
+#   2) systemd 单元的 [Unit]\r 不被识别 → 整段指令被忽略
+* text=auto eol=lf
