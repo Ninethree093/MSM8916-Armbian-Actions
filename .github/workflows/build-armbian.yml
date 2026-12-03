@@ -19,21 +19,21 @@ on:
         description: '机型'
         type: choice
         options:
-          - openstick-jz02v10
-          - openstick-ufi001c
-          - openstick-ufi001b
-          - openstick-ufi003
-          - openstick-ufi103s
-          - openstick-qrzl903
-          - openstick-w001
-          - openstick-uz801
-          - openstick-mf32
-          - openstick-mf601
-          - openstick-wf2
-          - openstick-sp970v11
-          - openstick-sp970v10
+          - jz02v10
+          - ufi001c
+          - ufi001b
+          - ufi003
+          - ufi103s
+          - qrzl903
+          - w001
+          - uz801
+          - mf32
+          - mf601
+          - wf2
+          - sp970v11
+          - sp970v10
           - all
-        default: 'openstick-jz02v10'
+        default: 'jz02v10'
       kver_major:
         description: '内核系列（mainline stable）'
         default: '6.18'

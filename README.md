@@ -80,11 +80,11 @@ publish 全部成功才发版（残次品比没有更糟），每个镜像配 .s
 fastboot flash boot lk2nd.img
 
 # 2) 刷根分区
-zstd -d msm8916-debian-trixie-openstick-jz02v10.img.zst
-fastboot flash rootfs msm8916-debian-trixie-openstick-jz02v10.img
+zstd -d msm8916-debian-trixie-jz02v10.img.zst
+fastboot flash rootfs msm8916-debian-trixie-jz02v10.img
 
 # 3) 重启后约 30 秒，电脑上出现新网卡
-ssh root@192.168.68.1      # root/1234，或 user/1（有 sudo）
+ssh root@192.168.100.1      # root/1234，或 user/1（有 sudo）
 ```
 
 `root=` 用的是**文件系统 UUID**，不是 `/dev/mmcblk0pN`——各机型的 GPT 分区号并不统一，
@@ -93,7 +93,7 @@ ssh root@192.168.68.1      # root/1234，或 user/1（有 sudo）
 ## 网络与标识
 
 USB 网卡由 **NetworkManager** 的 `method=shared` 接管（`usb.nmconnection`）：
-设备侧 192.168.68.1/24，NM 自己起 DHCP 和 NAT。这与社区那份能用的 Debian13
+设备侧 192.168.100.1/24，NM 自己起 DHCP 和 NAT。这与社区那份能用的 Debian13
 镜像做法一致，比手配 IP + 单独跑 dnsmasq 少一个服务、少一个失败点。
 
 USB gadget 只挂 **RNDIS + ACM**：RNDIS 让宿主看到 usb0，ACM 留一个串口当控制台救急。
@@ -133,13 +133,13 @@ USB gadget 只挂 **RNDIS + ACM**：RNDIS 让宿主看到 usb0，ACM 留一个�
 不会出现「编译通过但插上认不到卡」这种查不出来的情况。
 
 > **单口限制**：这些棒子只有一个 USB 口，**主机模式和设备模式互斥**。
-> 当设备（RNDIS，192.168.68.1）时不能同时插网卡；要当主机插网卡，
+> 当设备（RNDIS，192.168.100.1）时不能同时插网卡；要当主机插网卡，
 > 需要用 ID 脚接地的 OTG 线/转接，此时管理通道就变成那块网卡了。
 > 另外主机模式下 VBUS 供电有限，大功率网卡建议用带供电的 HUB。
 
 ### 切换主机 / 设备模式
 
-刷完机默认是**设备模式**（RNDIS，192.168.68.1），不会自动变主机。
+刷完机默认是**设备模式**（RNDIS，192.168.100.1），不会自动变主机。
 
 ```sh
 usb-mode              # 看当前状态
@@ -166,7 +166,7 @@ usb-mode host --temp  # 只切这一次，重启后回到记住的值
 | --- | --- |
 | SSID | `MSM8916-Ninethree` |
 | 密码 | `12345678` |
-| 设备地址 | 192.168.69.1（与 USB 的 192.168.68.1 分开） |
+| 设备地址 | 192.168.101.1（与 USB 的 192.168.100.1 分开） |
 
 实现方式与社区那份能用的 Debian13 一致：**纯 NetworkManager 的 AP 模式**
 （`wifi.nmconnection` 里 `mode=ap` + `method=shared`），不需要单独的 hostapd 配置。
@@ -202,7 +202,7 @@ Debian13 也一样，作者教程里的做法就是手动装一次：
 → 下一步 → 提示不推荐，点「是」
 ```
 
-装完拔插一次，网卡出现，DHCP 自动给 192.168.68.x。同一台电脑只需一次。
+装完拔插一次，网卡出现，DHCP 自动给 192.168.100.x。同一台电脑只需一次。
 
 ## 两个容易踩的 NetworkManager 坑
 

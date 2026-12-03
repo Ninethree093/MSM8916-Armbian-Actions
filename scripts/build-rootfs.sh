@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales"
 
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
@@ -192,10 +192,10 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 echo "$BOARD" > /etc/hostname
 printf '127.0.0.1\tlocalhost\n127.0.1.1\t%s\n' "$BOARD" > /etc/hosts
 
-# 账号：root/1234，user/1（带 sudo）。文档里会写明，首次登录后请改。
-echo 'root:1234' | chpasswd
+# 账号：root/12345678，user/12345678（user 带 sudo）。文档里写明，首次登录后请改。
+echo 'root:12345678' | chpasswd
 id user >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo user
-echo 'user:1' | chpasswd
+echo 'user:12345678' | chpasswd
 echo 'user ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/user
 chmod 440 /etc/sudoers.d/user
 
@@ -217,7 +217,7 @@ systemctl enable resize-rootfs.service >/dev/null 2>&1 || true
 systemctl enable systemd-timesyncd.service >/dev/null 2>&1 || true
 systemctl enable usb-gadget.service >/dev/null 2>&1 || true
 # 网络交给 NetworkManager：usb.nmconnection 用 method=shared，
-# 自己设 192.168.68.1/24 并起 DHCP/NAT（与社区那份能用的镜像同一套做法）
+# 自己设 192.168.100.1/24 并起 DHCP/NAT（与社区那份能用的镜像同一套做法）
 systemctl enable NetworkManager.service >/dev/null 2>&1 || true
 systemctl disable systemd-networkd.service >/dev/null 2>&1 || true
 systemctl enable getty@ttyMSM0.service >/dev/null 2>&1 || true
@@ -226,6 +226,29 @@ systemctl enable getty@ttyMSM0.service >/dev/null 2>&1 || true
 systemctl enable getty@ttyGS0.service >/dev/null 2>&1 || true
 
 # 时区设成东八区（chroot 里没有 dbus，不能用 timedatectl）
+# 系统语言：中文（生成 zh_CN.UTF-8 并设为默认）
+if command -v locale-gen >/dev/null 2>&1; then
+    if [ -f /etc/locale.gen ]; then
+        sed -i 's/^# *zh_CN.UTF-8 UTF-8/zh_CN.UTF-8 UTF-8/' /etc/locale.gen
+        locale-gen >/dev/null 2>&1 || true
+    fi
+    printf 'LANG=zh_CN.UTF-8\n' > /etc/default/locale
+    echo "  已生成 zh_CN.UTF-8 并设为默认"
+fi
+
+# 登录时显示 fastfetch（只在交互式登录 shell 里跑，避免污染脚本和串口启动）
+printf '%s\n' 'if [ -n "$PS1" ] && [ "${SHLVL:-1}" = "1" ] && command -v fastfetch >/dev/null 2>&1; then' \
+              '    fastfetch 2>/dev/null || true' \
+              'fi' > /etc/profile.d/90-fastfetch.sh
+chmod 644 /etc/profile.d/90-fastfetch.sh
+
+# 镜像内 apt 源换成阿里（构建时用的 $MIRROR 未必等于镜像里该用的那个）
+for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources; do
+    [ -e "$f" ] || continue
+    sed -i 's|http://deb.debian.org/debian|https://mirrors.aliyun.com/debian|g; \
+            s|http://deb.debian.org/debian-security|https://mirrors.aliyun.com/debian-security|g' "$f" 2>/dev/null || true
+done
+
 # tzdata 不一定在 minbase 里，没有就跳过（否则会留一个悬空链接）
 if [ -e /usr/share/zoneinfo/Asia/Shanghai ]; then
     ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
@@ -246,16 +269,16 @@ cat > /etc/motd <<MOTD
 
   设备      : $BOARD
   内核      : $KREL
-  登录      : root（首次登录后请改密码） 或 user
+  登录      : root / 12345678（首次登录后请改密码） 或 user
 
-  USB 网卡   : 192.168.68.1（DHCP 自动分配 .10~.100）
-               插上电脑约 30 秒后出现，直接 ssh root@192.168.68.1
+  USB 网卡   : 192.168.100.1（DHCP 自动分配 .10~.100）
+               插上电脑约 30 秒后出现，直接 ssh root@192.168.100.1
 
   WiFi 热点  : MSM8916-Ninethree / 12345678
-               连上后设备地址 192.168.69.1（与 USB 的 68 网段分开）
+               连上后设备地址 192.168.101.1（与 USB 的 68 网段分开）
 
   USB 模式   : usb-mode host   切主机（插 USB 网卡）
-               usb-mode device 切回设备模式（默认，192.168.68.1）
+               usb-mode device 切回设备模式（默认，192.168.100.1）
                刷完机默认是设备模式，改过之后重启仍然保持
 
   换机型     : 改 /boot/extlinux/extlinux.conf 的 DEVICETREE 行
