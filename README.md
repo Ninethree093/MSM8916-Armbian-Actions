@@ -712,6 +712,50 @@ cat /proc/loadavg                # 排除 CPU 瓶颈
 > 才发现那 56 条是断连时的残留，全程一条没新增 —— 差点因此关掉 HT，
 > 把简单问题搞复杂。
 
+## Docker 拉不动镜像怎么办
+
+国内直连 `registry-1.docker.io` 会超时，`docker pull` / `dpanel up` 都会卡在：
+
+```
+Error response from daemon: Get "https://registry-1.docker.io/v2/":
+net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)
+```
+
+镜像里已经把 `registry-mirrors` 配好了（`/etc/docker/daemon.json`），实测数据：
+
+| 镜像源 | 响应 | 延迟 |
+| --- | --- | --- |
+| `docker.m.daocloud.io` | 401 | **157 ms** |
+| `docker.1ms.run` | 401 | 281 ms |
+| `docker.1panel.live` | 200 | 1431 ms |
+| `dockerproxy.net` | ✗ TLS 握手失败 | — |
+| `163` / `baidubce` / `ustc` / `tencent` | ✗ 域名已下线 | — |
+
+> 401 是**正常**的——说明服务活着，只是要先去换 token。只有超时/握手失败才是坏源。
+
+### 换源工具
+
+镜像源会失效（上面一半已经死了）。需要重配时推荐用
+**[linuxmirrors.cn](https://linuxmirrors.cn/)**（`SuperManito/LinuxMirrors`，7.8k★）：
+
+```sh
+# Docker 安装 + 换源（交互式，含 registry 镜像选择）
+bash <(curl -sSL https://linuxmirrors.cn/docker.sh)
+```
+
+镜像里这份 `registry-mirrors` 就是照它的列表挑的（它维护 30 条 registry
+候选，daocloud / 1ms.run / 1panel 都在其中），再用实测延迟排序。
+
+它也能换 Debian 的系统源：
+
+```sh
+bash <(curl -sSL https://linuxmirrors.cn/main.sh)
+```
+
+> 本项目的 Debian 源（华为云）是**实测**选的：同一台设备上华为 9.4 MB/s、
+> 腾讯 6.75、清华 7.27、中科大 3.08、阿里 0.36。linuxmirrors.cn 页面给的是
+> 通用建议（中科大/火山最快），不同地区不同运营商差别很大 —— 换之前先测。
+
 ## 系统更新
 
 分三层，不要混为一谈：

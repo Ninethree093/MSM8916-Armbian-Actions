@@ -16,7 +16,16 @@ PORT=8807
 command -v docker >/dev/null 2>&1 || { echo "没有 docker 命令"; exit 1; }
 docker info >/dev/null 2>&1 || { echo "Docker 守护进程没在跑：systemctl start docker"; exit 1; }
 
+# 取一个"别人能访问到"的地址。
+# 优先用默认路由所在接口 —— 主机模式下是 USB 网卡（192.168.10.x），
+# 设备模式下是 usb0（192.168.100.1）。直接取第一个 UP 接口会拿到热点
+# 那条 192.168.101.1，在主机模式下是错的那个。
 ip4() {
+    gw_if=$(ip route show default 2>/dev/null | awk '{print $5; exit}')
+    if [ -n "${gw_if:-}" ]; then
+        a=$(ip -4 -br addr show dev "$gw_if" 2>/dev/null | awk '{print $3}' | cut -d/ -f1 | head -1)
+        [ -n "$a" ] && { echo "$a"; return; }
+    fi
     ip -4 -br addr show 2>/dev/null \
       | awk '$2=="UP"{print $3}' | cut -d/ -f1 \
       | grep -v '^127\.' | head -1

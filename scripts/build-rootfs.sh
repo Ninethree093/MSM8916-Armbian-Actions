@@ -343,11 +343,30 @@ systemctl mask serial-getty@ttyMSM0.service >/dev/null 2>&1 || true
 # Docker：默认的 json-file 日志会无限增长，在 eMMC 上迟早撑爆磁盘。
 # 限制单文件 10MB、最多 2 份，等于每个容器最多 20MB 日志。
 mkdir -p /etc/docker
+# registry-mirrors 是必须的：registry-1.docker.io 在国内直连超时，
+# dpanel / 任何 docker pull 都会卡在 "Client.Timeout exceeded while awaiting headers"。
+# 候选镜像源实测（2026-12，本机 jz02v10，同一网络，GET /v2/ 的响应码）：
+#   docker.m.daocloud.io   401  157ms  ✓   ← 401 = 要换 token，说明服务正常
+#   docker.1ms.run         401  281ms  ✓
+#   docker.1panel.live     200 1431ms  ✓
+#   dockerproxy.net         ✗ TLS 握手失败
+#   163 / baidubce / ustc / tencent / rainbond  ✗ 域名已解析不出来（下线）
+#   registry-1.docker.io    ✗ 超时（dpanel up 报 Client.Timeout 就是它）
+#
+# 顺序按实测延迟排。这份名单和 https://linuxmirrors.cn 的 Docker 换源脚本
+# 维护的 registry 列表一致（daocloud / 1ms.run / 1panel 都在其中），
+# 不是拍脑袋选的。第三方代理的长期可用性不保证 —— 失效时照上面的方法
+# 重测，或直接用 linuxmirrors.cn 的脚本换源。
 cat > /etc/docker/daemon.json <<'DOCKERD'
 {
   "log-driver": "json-file",
   "log-opts": { "max-size": "10m", "max-file": "2" },
-  "data-root": "/var/lib/docker"
+  "data-root": "/var/lib/docker",
+  "registry-mirrors": [
+    "https://docker.m.daocloud.io",
+    "https://docker.1ms.run",
+    "https://docker.1panel.live"
+  ]
 }
 DOCKERD
 

@@ -16,7 +16,7 @@
     </header>
 
     <p class="hint">
-      这里只控制 Docker 守护进程本身。容器的增删启停用 <a id="dpanel" href="#">DPanel</a>。
+      这里控制 Docker 守护进程本身，以及 DPanel 这个容器面板。容器的增删启停去 DPanel 里做。
     </p>
 
     <div class="actions">
@@ -26,7 +26,7 @@
     </div>
 
     <p id="warn" class="warn" hidden>
-      停止 Docker 会让所有正在运行的容器一起停掉。
+      停止 Docker 会让所有正在运行的容器一起停掉，包括 DPanel。
     </p>
 
     <section class="stats">
@@ -34,6 +34,35 @@
       <div><strong id="n-images">—</strong><span>镜像</span></div>
       <div><strong id="d-disk">—</strong><span>占用磁盘</span></div>
       <div><strong id="d-ver">—</strong><span>版本</span></div>
+    </section>
+
+    <section id="dpanel-card" class="card" hidden>
+      <div class="card-head">
+        <div>
+          <h2>DPanel</h2>
+          <p class="sub">中文容器管理面板 · 端口 8807</p>
+        </div>
+        <span id="dpanel-state" class="state">读取中…</span>
+      </div>
+
+      <div class="card-actions">
+        <button id="dp-open" type="button" class="primary" disabled>打开</button>
+        <button id="dp-up" type="button">启动</button>
+        <button id="dp-down" type="button" class="danger">停止</button>
+      </div>
+
+      <p id="dp-hint" class="sub"></p>
+      <pre id="dp-log" class="log" hidden></pre>
+    </section>
+
+    <section id="mirror-card" class="card" hidden>
+      <div class="card-head">
+        <div>
+          <h2>镜像加速</h2>
+          <p class="sub">registry-1.docker.io 直连会超时，拉镜像走下面这些</p>
+        </div>
+      </div>
+      <ul id="mirrors" class="mirrors"></ul>
     </section>
 
     <p id="msg" class="msg" hidden></p>
