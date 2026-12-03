@@ -552,6 +552,66 @@ echo 'Acquire::Languages "none";' > /etc/apt/apt.conf.d/99no-translations.conf
 > 文件名必须以 `.conf` 结尾——`apt.conf.d` 只读 `*.conf`，写成别的名字
 > 会静默忽略（这条也踩过）。
 
+## 与社区那份 Debian13 固件的对比
+
+参照对象是社区作者基于 **Mobian**（Debian 的移动版）改的 Debian 13 镜像。
+做这轮对比是为了回答一个问题：**我们缺什么、多什么、该学什么。**
+
+包集合：参照 351 个 / 我们 310 个 / 共有 253 个。
+
+### 参照有、我们没有（按体积）
+
+| 类别 | 内容 | 体积 | 结论 |
+| --- | --- | --- | --- |
+| 桌面/GNOME 残留 | `libicu76`、`evolution-data-server`、`libcamel`、`alsa-*`、`libsoup`、`libsecret`、`xdg-user-dirs` | 62 MB | **不采纳**，服务器用不上 |
+| perl 运行时 | `libperl5.40`、`perl-modules`、`perl` | 51 MB | **不采纳**，python3 已够 |
+| 内核包 | `linux-image-6.19`、`linux-headers`、`linux-libc-dev` | 127 MB | **部分采纳**：headers 需要时可装（backports 已开） |
+| 蓝牙 | `bluez`、`bluez-tools`、`bluez-obexd` | 7.6 MB | **暂不采纳**，`hci0` 确实在，但 464MB 内存下蓝牙栈不划算 |
+| 网络工具 | **`curl`、`wget`、`rsync`**、`dnsmasq`(完整版)、`wireless-tools`、`iptables-persistent` | 7 MB | **已采纳**（前三个） |
+| 邮件 | `exim4`、`bsd-mailx` | 4.8 MB | **不采纳**，默认 MTA 白占内存 |
+| 调试 | **`htop`**、`gawk`、`bc` | 4.4 MB | **已采纳 htop** |
+| modem | `ppp`、**`qrtr-tools`** | 1.9 MB | **已采纳 qrtr-tools**（4G 调试用 `qrtr-lookup`） |
+| Mobian | `mobian-tweaks`、`mobile-tweaks` | 0.3 MB | 不采纳 |
+| adb | `linux-adbd-utils` | ~0 | 可选，无串口时的调试通道 |
+
+**最该补的是 `curl`/`wget`/`rsync`** —— 我们之前一个都没有，连最基本的
+"下载个文件"都做不到（这次测网速就是因为没有 curl，只能用 python3 写脚本）。
+
+### 参照最值得学的一处：热点 NAT
+
+参照用 `netfilter-persistent` 静态规则解决了"客户端连上热点后能上网"：
+
+```
+*nat
+-A POSTROUTING -s 192.168.0.0/16 -j MASQUERADE
+*filter
+-A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A FORWARD -s 192.168.0.0/16 -j ACCEPT
+```
+
+**我们原来缺这个**：热点是 wpa_supplicant + dnsmasq 自己起的，不走 NetworkManager
+的 shared 模式，所以 NM 不会代劳加 NAT；而 Docker 又把 `FORWARD` 默认策略改成了
+`DROP`。结果是**客户端能拿到 192.168.101.x，但一个包也转发不出去** ——
+随身 WiFi 最核心的用途没打通。
+
+现在改成开机服务 `hotspot-nat.service`（不是静态规则），因为规则必须**排在 docker
+之后**应用：先让 Docker 把 `DROP` 设好，再往 `FORWARD` 链首插 `ACCEPT`。
+
+### 写法对比
+
+| 项 | 参照 | 我们 | 判断 |
+| --- | --- | --- | --- |
+| 软件源 | 清华 + `main contrib non-free non-free-firmware` + updates + **backports** + `security.debian.org` + mobian 源 | 华为云 + 仅 `main` + updates + security | **已补** components 和 backports |
+| 网络栈 | `dhcpcd` + `systemd-networkd` + `wpa_supplicant` + `NetworkManager` **四套并存** | 纯 NetworkManager（热点那部分自己管） | 我们的更干净，保持 |
+| 开机服务 | 18 个，含 `exim4`（邮件服务器）、`linux-adbd-utils` | 18 个，全是必要的 | 保持 |
+| boot cmdline | `root=PARTUUID=... no_framebuffer=true` | `root=UUID=... rootfstype=ext4 rootwait` | 都可行；他们靠 PARTUUID 免 initramfs 依赖，我们靠 initramfs 的 blkid |
+| 扩容 | `openstick-expanddisk-startup.service` | `resize-rootfs.service` | 思路一致，互相印证 |
+| 串口 console | 单个 getty | **曾有两个 getty 抢 ttyMSM0**（我们自己的 bug） | 已 mask 掉重复的 |
+
+> 顺带修掉一个我们自己引入的问题：`getty@ttyMSM0` 和 `serial-getty@ttyMSM0`
+> 同时运行、抢同一个 UART，表现是串口输出乱码、提示符重复。现在 mask 掉后者。
+
+
 ## 系统更新
 
 分三层，不要混为一谈：

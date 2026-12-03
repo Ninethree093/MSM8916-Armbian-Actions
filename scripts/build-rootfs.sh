@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,docker-cli,docker-compose,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged,cockpit-sosreport"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,docker-cli,docker-compose,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged,cockpit-sosreport,curl,wget,rsync,htop,qrtr-tools"
 
 # 包名预检：一个名字写错就会在 apt 阶段白跑几分钟。
 # （#33 就是栽在 docker-compose-v2 / cockpit-files 这两个不存在的包名上）
@@ -261,6 +261,8 @@ systemctl enable usb-mode.service >/dev/null 2>&1 || true
 # （实机验证 NM 的 AP 激活在 wcn36xx 上必然 supplicant-timeout，而同样的配置
 #   手动 wpa_supplicant 能起来、电脑也能扫到 SSID）
 systemctl enable wifi-ap.service >/dev/null 2>&1 || true
+# 热点客户端的 NAT / 转发放行（必须在 docker 之后应用，见单元文件注释）
+systemctl enable hotspot-nat.service >/dev/null 2>&1 || true
 # 4G：ModemManager 管模组，rmtfs 提供基带文件服务（读 modemst/fsg 分区）。
 # 刷了屏蔽 modem 的 aboot 的机器上这些服务会空转，但不影响其它功能。
 # fn-knock：安全网关（反代 + 认证 + WAF + 隧道），管理面板 7991，业务入口 7999
@@ -295,6 +297,10 @@ systemctl enable getty@ttyMSM0.service >/dev/null 2>&1 || true
 # USB ACM 串口也起一个 getty：插到电脑上会多一个 COM 口（如 COM17），
 # 用它就能登录，不依赖网络 —— 无网络时唯一的救命入口
 systemctl enable getty@ttyGS0.service >/dev/null 2>&1 || true
+# 串口上只能有一个 getty。console=ttyMSM0 会让 systemd 生成 serial-getty@ttyMSM0，
+# 而镜像里又静态启用了 getty@ttyMSM0 —— 两个抢同一个 /dev/ttyMSM0，
+# 表现为串口输出乱码、提示符重复（#1~#2 实测）。mask 掉生成的那个。
+systemctl mask serial-getty@ttyMSM0.service >/dev/null 2>&1 || true
 
 # Docker：默认的 json-file 日志会无限增长，在 eMMC 上迟早撑爆磁盘。
 # 限制单文件 10MB、最多 2 份，等于每个容器最多 20MB 日志。
@@ -347,7 +353,7 @@ case "$DISTRO" in
   *)
     # Debian 的安全仓库是独立的 /debian-security
     SECMIRROR="${MIRROR%/debian}/debian-security"
-    COMPONENTS="main"
+    COMPONENTS="main contrib non-free non-free-firmware"
     KEYRING=/usr/share/keyrings/debian-archive-keyring.gpg
     ;;
 esac
@@ -363,6 +369,9 @@ rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || tru
     echo "deb ${SIGNED}${MIRROR} ${SUITE} ${COMPONENTS}"
     echo "deb ${SIGNED}${MIRROR} ${SUITE}-updates ${COMPONENTS}"
     echo "deb ${SIGNED}${SECMIRROR} ${SUITE}-security ${COMPONENTS}"
+    # backports：参照固件也开着。cockpit-files 这类新版本只在这里有，
+    # 开着以后可以直接 apt install，不用像现在这样手工 dpkg 单个 deb。
+    echo "deb ${SIGNED}${MIRROR} ${SUITE}-backports ${COMPONENTS}"
 } > /etc/apt/sources.list
 echo "  apt 源：$MIRROR（含 ${SUITE}-updates / ${SUITE}-security）"
 
