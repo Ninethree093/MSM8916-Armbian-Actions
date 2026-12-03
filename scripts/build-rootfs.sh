@@ -170,6 +170,12 @@ else
   echo "  按参数跳过 fn-knock"
 fi
 
+# ---- 3.7 Cockpit 端口页（自带插件）----
+for f in manifest.json index.html app.js style.css; do
+    [ -f "$OUT/usr/share/cockpit/ports/$f" ] || { echo "::error::缺少端口插件文件 $f"; exit 1; }
+done
+echo "  ✓ 端口插件就位（/usr/share/cockpit/ports）"
+
 # ---- 3.75 cockpit-files（只在 trixie-backports 里）----
 if [ "${WITH_COCKPIT_FILES:-true}" = "true" ]; then
   log "安装 cockpit-files（backports）"

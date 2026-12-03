@@ -379,7 +379,24 @@ docker run --rm --memory 128m alpine uname -m   # 应该输出 aarch64
 | **`cockpit-files`** | **文件浏览器**（上传/下载/在线编辑），来自 **trixie-backports** | ✅ |
 | `cockpit-sosreport` | 生成诊断包（排障时把日志打包发出来） | ✅ |
 
-侧栏还有一项「Docker Manager」（社区插件，见下）。
+侧栏还有两项自写/社区插件：
+
+| 菜单项 | 来源 | 作用 |
+| --- | --- | --- |
+| **端口** | **本项目自带** | 列出所有监听端口，HTTP 类可直接点开；标注是否仅本机、属于哪个 Docker 容器 |
+| Docker Manager | 社区 `cockpit-dockermanager` | 容器启停 / 日志 / 终端 / 镜像 |
+
+「端口」这个插件是自己写的（`usr/share/cockpit/ports/`，四个文件共 12KB，
+纯前端零依赖），因为现成方案都不满足需求：
+
+- Cockpit 官方**没有**端口视图（「服务」页只列 systemd 单元）
+- 社区最接近的是 [portop](https://github.com/padovanl/portop)（315★，Go，
+  同时有 TUI/Web/Cockpit 三种形态），但它**只展示不跳转**——JS 里
+  `href` / `window.open` 出现 0 次，而且界面纯英文
+
+自己写的好处是可以做成中文、按端口判断协议（443/8443/9090 自动用 https）、
+区分「0.0.0.0 监听」和「仅 127.0.0.1 监听」（后者不能从他机打开），
+并把 `docker ps` 的端口映射关联成容器名。
 
 **没装 45Drives 的 `cockpit-identities` / `cockpit-navigator`**：它们虽然进了
 Debian 官方源，但**完全没有国际化**（仓库里没有 `po/` 目录，纯英文），

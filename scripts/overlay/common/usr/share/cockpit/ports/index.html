@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>端口</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="../base1/cockpit.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>监听端口</h1>
+      <div class="tools">
+        <span id="summary" class="summary">读取中…</span>
+        <button id="refresh" type="button">刷新</button>
+      </div>
+    </header>
+
+    <p class="hint">
+      点端口号直接打开对应页面。只对 HTTP 类端口做链接，其余端口给出地址供复制。
+    </p>
+
+    <table id="table">
+      <thead>
+        <tr>
+          <th class="c-port">端口</th>
+          <th class="c-proto">协议</th>
+          <th>监听地址</th>
+          <th>进程</th>
+          <th>用途</th>
+          <th class="c-act">操作</th>
+        </tr>
+      </thead>
+      <tbody id="rows">
+        <tr><td colspan="6" class="empty">读取中…</td></tr>
+      </tbody>
+    </table>
+
+    <p id="err" class="err" hidden></p>
+  </div>
+</body>
+</html>
