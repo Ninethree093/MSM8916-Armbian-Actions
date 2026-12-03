@@ -9,6 +9,9 @@ Wants=sysinit.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# 这条服务只是「按记住的模式设一下 role」，20 秒足够。超时就放弃，
+# 绝不允许它拖住整个启动流程（曾因顺序环卡死，表现为红灯且 USB 不枚举）。
+TimeoutStartSec=20
 ExecStart=/usr/local/bin/usb-mode --apply
 # role 文件要等 ci_hdrc 绑定完才有，失败重试几次
 

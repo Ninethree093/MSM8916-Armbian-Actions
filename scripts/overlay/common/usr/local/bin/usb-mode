@@ -59,8 +59,17 @@ apply() {
             # 这里失败不该让 usb-mode.service 变红灯，所以吞掉错误。
             echo device > "$role" 2>/dev/null || \
                 echo "  （role 写入失败，但默认就是设备模式，忽略）"
-            # 先有 role 再建 gadget，顺序不能反
-            if [ -x "$GADGET" ]; then
+
+            # 关键：**开机路径绝对不能在这里 restart usb-gadget**。
+            # usb-mode.service 声明了 Before=usb-gadget.service，如果在自己
+            # 的 ExecStart 里去启动 usb-gadget，就形成顺序环：systemd 等
+            # usb-mode 结束，usb-mode 等 restart 返回 —— 互相等到超时，
+            # gadget 建不起来，USB 也就不枚举（实测现象：红灯、电脑毫无反应）。
+            # gadget 会被 multi-user.target 正常拉起，且它自己会读 /etc/usb-mode，
+            # 主机模式下自动跳过，这里什么都不用做。
+            #
+            # 只有手动切回来（交互式调用，不在 systemd 启动事务里）才需要立刻拉起。
+            if [ "${IN_BOOT:-0}" != "1" ] && [ -x "$GADGET" ]; then
                 systemctl restart usb-gadget.service 2>/dev/null \
                     || "$GADGET" || true
             fi
@@ -128,6 +137,8 @@ case "$1" in
         ;;
     --apply)
         # 开机时由 usb-mode.service 调用：只按记住的值应用，不改配置。
+        # 标一下是启动路径，apply 里据此跳过 restart gadget（避免顺序环）。
+        IN_BOOT=1
         # 开机初期 ci_hdrc 可能还没绑定完，role 文件要等一会儿才出现，
         # 所以这里轮询而不是直接失败（oneshot 服务不能靠 Restart= 重试）。
         i=0

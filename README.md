@@ -457,6 +457,26 @@ ls /etc/armbian-release               # → 不存在
 > 想彻底不受 DHCP 影响，也可以在电脑上给这块网卡配静态地址
 > `192.168.100.20/24`，不设网关。
 
+### 开机卡死的教训：不要在 oneshot 里启动「排在自己之后」的服务
+
+`usb-mode.service` 声明了 `Before=usb-gadget.service`（先设 role 再建 gadget，
+逻辑上是对的）。但它在 `device` 分支里曾经调用 `systemctl restart usb-gadget.service`，
+于是形成顺序环：
+
+```
+systemd 等 usb-mode 结束
+usb-mode 等 restart 返回
+restart 等 usb-gadget 启动，而 usb-gadget 排在 usb-mode 之后 → 等 usb-mode 结束
+```
+
+结果是整个启动卡住，gadget 永远建不起来 —— **USB 完全不枚举，电脑上什么设备都看不到，
+只有板子红灯**。更麻烦的是没有 USB 就没有串口，连排查通道都没有了。
+
+修正：开机路径（`--apply`）跳过那条 restart，gadget 由 `multi-user.target` 正常拉起
+（它自己会读 `/etc/usb-mode`，主机模式下自动跳过）；只有交互式切换才重启 gadget。
+另外给 `usb-mode.service` 加了 `TimeoutStartSec=20` —— 万一将来又出现类似阻塞，
+最多拖 20 秒，不会把系统拖死。
+
 ## 系统更新
 
 分三层，不要混为一谈：
