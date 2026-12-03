@@ -67,8 +67,12 @@ Actions 页面上是两个入口，点哪个就构建哪个发行版：
 
 | 入口 | 文件 | 用途 |
 | --- | --- | --- |
-| `Build_MSM8916_Linux` | `build-image.yml` | 主入口，`distro` 可选 debian / ubuntu / both |
-| `Build_MSM8916_Ubuntu` | `build-ubuntu.yml` | 固定 `distro=ubuntu` 的薄壳，调用上面那个 |
+| `Build_MSM8916_Debian` | `build-debian.yml` | Debian 入口，固定 `distro=debian` |
+| `Build_MSM8916_Ubuntu` | `build-ubuntu.yml` | Ubuntu 入口，固定 `distro=ubuntu` |
+| （内部，不可直接运行） | `build-image.yml` | 真正的构建逻辑，只被上面两个以 `workflow_call` 调用 |
+
+两个入口是**对称**的，输入完全一样（机型 / 内核系列 / 是否发布）。
+想同时出两个发行版的镜像，就分别点两次——它们是两条独立的运行，会并行跑。
 
 > ⚠️ **Ubuntu 分支尚未实机验证。** 配置行（`ubuntu | resolute | Ubuntu2604`）
 > 和构建路径都已就绪，但还没在设备上跑过：`mmdebstrap` 的 Ubuntu 变体参数、

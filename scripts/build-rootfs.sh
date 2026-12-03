@@ -349,14 +349,21 @@ else
     echo "  tzdata 未安装，时区保持 UTC"
 fi
 
+# 用户可见的系统名按发行版派生，避免到处写死 "Armbian"（这系统根本不是 Armbian）
+case "$DISTRO" in
+  debian) OSNAME="Debian" ;;
+  ubuntu) OSNAME="Ubuntu" ;;
+  *)      OSNAME="$DISTRO" ;;
+esac
+
 # ---- 构建标识（署名 Ninethree）----
 cat > /etc/issue <<ISSUE
-MSM8916 Armbian (Ninethree) \\n \\l
+MSM8916 $OSNAME (Ninethree) \\n \\l
 ISSUE
 
 cat > /etc/motd <<MOTD
 
-  MSM8916 Armbian   ·   Ninethree 构建
+  MSM8916 $OSNAME   ·   Ninethree 构建
   ==================================================
 
   设备      : $BOARD
@@ -386,7 +393,7 @@ MOTD
 # os-release 里标注构建者（不动 PRETTY_NAME，避免影响 apt）
 grep -q '^BUILD_BY=' /etc/os-release 2>/dev/null \
   || echo 'BUILD_BY="Ninethree"' >> /etc/os-release
-printf 'IMAGE_ID="msm8916-armbian"\nIMAGE_VERSION="%s"\n' "$KREL" \
+printf 'IMAGE_ID="msm8916-%s"\nIMAGE_VERSION="%s"\n' "$DISTRO" "$KREL" \
   >> /etc/os-release 2>/dev/null || true
 
 # fstab：根分区用 UUID，M1 不挂其他分区

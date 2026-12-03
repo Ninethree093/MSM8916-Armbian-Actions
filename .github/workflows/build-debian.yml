@@ -1,0 +1,57 @@
+name: Build_MSM8916_Debian
+
+# Debian 镜像的独立入口。真正的构建逻辑在 build-image.yml 里（workflow_call 复用），
+# 这里只固定 distro=debian，避免两套 300 行的流水线各自漂移。
+#
+# 为什么要独立入口：
+#   Actions 页面上是一个清晰的两个按钮（Debian / Ubuntu），
+#   而不是一个下拉框里选；发布 tag 会自动带上 Debian13 前缀。
+#
+# 注意：workflow_dispatch 的 device 下拉列表与 build-image.yml 里那份是重复的，
+# 增删机型时两处都要改（reusable workflow 的输入不支持 choice，没法只写一处）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: '机型'
+        type: choice
+        options:
+          - jz02v10
+          - ufi001c
+          - ufi001b
+          - ufi003
+          - ufi103s
+          - qrzl903
+          - w001
+          - uz801
+          - mf32
+          - mf601
+          - wf2
+          - sp970v11
+          - sp970v10
+          - all
+        default: 'jz02v10'
+      kver_major:
+        description: '内核系列（mainline stable）'
+        default: '6.18'
+      upload:
+        description: '发布到 Release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-image.yml
+    with:
+      distro: debian
+      device: ${{ inputs.device }}
+      kver_major: ${{ inputs.kver_major }}
+      upload: ${{ inputs.upload }}
+    permissions:
+      contents: write
+      actions: write

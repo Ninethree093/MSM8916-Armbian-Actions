@@ -25,9 +25,9 @@ if [ ! -d "$G" ]; then
   echo 0x0200 > "$G/bcdUSB"
 
   mkdir -p "$G/strings/0x409"
-  echo "msm8916-armbian"   > "$G/strings/0x409/serialnumber"
+  echo "msm8916-ninethree" > "$G/strings/0x409/serialnumber"
   echo "Ninethree"         > "$G/strings/0x409/manufacturer"
-  echo "MSM8916 Armbian"   > "$G/strings/0x409/product"
+  echo "MSM8916 Linux"     > "$G/strings/0x409/product"
 
   mkdir -p "$G/configs/c.1/strings/0x409"
   echo "RNDIS+ACM" > "$G/configs/c.1/strings/0x409/configuration"

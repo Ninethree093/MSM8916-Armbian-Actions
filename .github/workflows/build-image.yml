@@ -1,4 +1,4 @@
-name: Build_MSM8916_Linux
+name: _build-image（内部复用，勿直接运行）
 
 # 给 MSM8916（OpenStick 4G 棒子）构建 Debian / Ubuntu 服务器镜像。
 #
@@ -10,50 +10,18 @@ name: Build_MSM8916_Linux
 # 内核与 rootfs 分离是有意的：mainline 内核跟发行版无关，编一次给所有发行版复用。
 
 on:
-  workflow_dispatch:
-    inputs:
-      distro:
-        description: '发行版'
-        type: choice
-        options: ['debian', 'ubuntu', 'both']
-        default: 'debian'
-      device:
-        description: '机型'
-        type: choice
-        options:
-          - jz02v10
-          - ufi001c
-          - ufi001b
-          - ufi003
-          - ufi103s
-          - qrzl903
-          - w001
-          - uz801
-          - mf32
-          - mf601
-          - wf2
-          - sp970v11
-          - sp970v10
-          - all
-        default: 'jz02v10'
-      kver_major:
-        description: '内核系列（mainline stable）'
-        default: '6.18'
-      upload:
-        description: '发布到 Release'
-        type: boolean
-        default: true
-
-  # 允许被 build-debian.yml / build-ubuntu.yml 以 workflow_call 复用。
-  # 注意 workflow_call 的输入只支持 string / boolean / number，没有 choice，
-  # 所以这里把 distro 和 device 声明成 string（命令行式传值，不做下拉校验）。
-  # 两份输入是独立的命名空间，调用时都用 inputs.xxx 引用。
+  # 只能被本仓库的 build-debian.yml / build-ubuntu.yml 以 workflow_call 调用。
+  # 不给 workflow_dispatch —— Actions 页面上只保留那两个对称的入口按钮，
+  # 不会多出一个「主入口」让人犹豫点哪个。
+  #
+  # workflow_call 的输入只支持 string / boolean / number，没有 choice，
+  # 所以 distro / device 都用字符串（下拉校验放在调用方）。
   workflow_call:
     inputs:
       distro:
-        description: '发行版：debian / ubuntu / both'
+        description: 'debian / ubuntu'
         type: string
-        default: 'debian'
+        required: true
       device:
         description: '机型号，或 all'
         type: string
