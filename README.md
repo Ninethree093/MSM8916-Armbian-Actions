@@ -197,6 +197,19 @@ usb-mode host --temp  # 只切这一次，重启后回到记住的值
 原理：chipidea 在设备树声明 `usb-role-switch` 后会暴露一个 `role` 文件，
 `usb-mode` 往里面写 `host` / `device`。路径按 glob 查找，不写死控制器名。
 
+**实测结论（jz02v10 + USB 网卡）**：切到主机模式后插 USB 网卡，能从路由器
+DHCP 到地址（实测 `192.168.10.44`），`ping` 1–2ms，22 / 9090 / 7991 均可访问。
+也就是这颗 PHY 的 VBUS 供电确实支持主机模式。
+
+三个注意点：
+
+- **切过去就没有 USB 串口和 USB 网卡了**（gadget 被解绑）。动手前先确认
+  WiFi 热点能 SSH：`ssh root@192.168.101.1`
+- **第一次务必用 `--temp`**：`usb-mode host --temp` 只本次生效、不写
+  `/etc/usb-mode`。万一切过去连不上，断电重启就回到设备模式，不会把自己锁死
+- **供电有限**：棒子从电脑 USB 口取电（约 500mA）。U 盘、USB 网卡没问题，
+  机械硬盘这类要接带外部供电的 Hub
+
 切换会持久化到 `/etc/usb-mode`，开机由 `usb-mode.service` 应用，
 且排在 `usb-gadget.service` 之前——主机模式下不会再去创建 gadget。
 
@@ -549,9 +562,11 @@ rootfs 分区完全不动，你的数据、装的服务、配置全在。这是�
 | USB 串口控制台 | ✅ | COM 口登录（`getty@ttyGS0`） |
 | WiFi 热点 | ✅ | 电脑扫描到 SSID；wpa_supplicant 起 AP |
 | WiFi 客户端（连路由器） | ✅ | `nmcli device wifi list` 能扫到周围热点 |
-| USB 主机模式 | 待测 | `usb-mode` 需要刷入新版验证 role 文件 |
-| 根分区自动扩容 | 待验证 | `resize-rootfs.service` |
+| USB 主机模式 | ✅ | 插 USB 网卡后 DHCP 到 `192.168.10.44`，22/9090/7991 均可访问 |
+| 根分区自动扩容 | ✅ | `3.3G，可用 2.4G` |
 | 4G / SIM | 🔧 | 镜像已带 ModemManager/rmtfs/libqmi；需自备基带固件（本机 aboot 屏蔽了 modem，用不了） |
+| zram swap | ✅ | `231 MB`（约为内存一半） |
+| Docker | ✅ | `26.1.5+dfsg1`，`docker.service` active，overlay2 |
 
 排查过程中确认的几个关键点（都已固化）：
 
