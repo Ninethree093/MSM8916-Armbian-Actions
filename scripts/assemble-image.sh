@@ -190,7 +190,9 @@ Windows 不会自动给 RNDIS 装驱动，设备管理器里会看到一个带�
   登录：root / 12345678
 
 功能：服务与日志、终端、CPU/内存曲线、网络（NetworkManager）、磁盘挂载。
-容器管理请用 docker 命令行（故意没装 cockpit-podman，避免再拉一个 Podman）。
+
+侧栏还有一项「Docker Manager」（社区插件 cockpit-dockermanager，22KB 纯前端，
+不占内存）：容器启停/日志/终端、镜像管理。比 Portainer 简单，日常够用。
 
 预装软件：Docker
 ------------------------------------------------

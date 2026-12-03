@@ -313,9 +313,19 @@ docker run --rm --memory 128m alpine uname -m   # 应该输出 aarch64
 模块：`cockpit-system`（服务/日志/终端/CPU 内存曲线）、`cockpit-networkmanager`
 （对接已有的 NetworkManager）、`cockpit-storaged`（磁盘与挂载）。
 
-**故意没装 `cockpit-podman`**：它管理的是 Podman，会连带拉进第二个容器引擎。
-本镜像用的是 Docker，两个引擎并存既费磁盘也费内存，容器管理请直接用
-`docker` 命令行（或以后加一个 Portainer 这类 Docker 专用 GUI）。
+**容器管理**：装了社区插件 `cockpit-dockermanager`（侧栏出现「Docker Manager」）。
+它是个 **22 KB 的纯前端插件**（`Architecture: all`，无任何依赖），通过
+`cockpit.spawn` 调 `docker` CLI，**不占额外内存、不开新端口**。
+
+功能：容器列表/启停/重启/搜索、状态与端口、实时日志、容器内终端、镜像管理。
+比 Portainer 简单，但对「在 Cockpit 里顺手看看容器」足够了。
+
+**没装 `cockpit-podman`**：它管的是 Podman，会连带拉进第二个容器引擎。
+本镜像用 Docker，两个引擎并存既费磁盘又费内存。
+
+> 官方 Cockpit 确实**没有** Docker 模块（`cockpit-podman` 只管 Podman）。
+> 社区这些年出现过几个，多数停更了（`Xantios/cockpit-docker` 停在 2023）。
+> 目前在维护的是 `chrisjbawden/cockpit-dockermanager`（230★，2026-10 仍在更新）。
 
 > 464MB 内存下选它的核心理由就是轻：1Panel 空载就要 150MB，那是这台机器
 > 三分之一的内存；Cockpit 约 50MB，剩下的留给你真正要跑的服务。

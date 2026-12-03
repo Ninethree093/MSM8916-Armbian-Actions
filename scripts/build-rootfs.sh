@@ -163,6 +163,14 @@ else
   echo "  按参数跳过 fn-knock"
 fi
 
+# ---- 3.8 Cockpit 的 Docker 管理页 ----
+if [ "${WITH_COCKPIT_DOCKER:-true}" = "true" ]; then
+  log "安装 Cockpit Docker 管理页"
+  OUT="$OUT" bash "$REPO/scripts/install-cockpit-dockermanager.sh"
+else
+  echo "  按参数跳过 cockpit-dockermanager"
+fi
+
 # ---- 4. overlay ----
 log "铺 overlay：common → distro → device"
 for d in "$REPO/scripts/overlay/common" "$REPO/scripts/overlay/distro/$SUITE" "$REPO/scripts/overlay/device/$BOARD"; do
