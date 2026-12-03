@@ -194,6 +194,30 @@ for d in "$REPO/scripts/overlay/common" "$REPO/scripts/overlay/distro/$SUITE" "$
   fi
 done
 
+# overlay 完整性自检（两道，都是踩过坑才加的）：
+#  1) 不能有 CR。带 CR 的脚本会出现「反斜杠续行后跟 CR」→ `||` 跑到行首 → 语法错误；
+#     带 CR 的 systemd 单元会出现 [Unit]\r 不被识别 → 整段指令静默失效。
+#  2) 每个 shell 脚本都要能过 sh -n。宿主机上 bash 能过的语法，设备上的 dash 未必能过。
+log "校验 overlay 文件"
+cr_bad=0
+for f in $(find "$OUT/usr/local" "$OUT/etc/systemd" -type f 2>/dev/null); do
+    if grep -qU $'\r' "$f" 2>/dev/null; then
+        echo "::error::$f 含 CR（行尾必须是 LF）"; cr_bad=$((cr_bad+1))
+    fi
+done
+[ "$cr_bad" -eq 0 ] || exit 1
+
+sh_bad=0
+for f in $(find "$OUT/usr/local/bin" "$OUT/usr/local/sbin" -type f 2>/dev/null); do
+    head -1 "$f" 2>/dev/null | grep -q '^#!.*sh' || continue
+    if ! sh -n "$f" 2>/tmp/shn.err; then
+        echo "::error::$f 语法错误：$(head -2 /tmp/shn.err | tr '\n' ' ')"
+        sh_bad=$((sh_bad+1))
+    fi
+done
+[ "$sh_bad" -eq 0 ] || exit 1
+echo "  ✓ 无 CR，脚本语法正常"
+
 # systemd 单元自检：每个 .service / .conf 的第一个有效行必须是 [Section]。
 # 少了段头，systemd 会静默忽略整段指令 —— 而 DropInPaths 照样列出文件、
 # systemctl cat 也照样打印原文，看上去完全正常（#1 的 rmtfs drop-in 就这么
@@ -347,14 +371,18 @@ chmod 644 /etc/profile.d/90-fastfetch.sh
 case "$DISTRO" in
   ubuntu)
     SECMIRROR="$MIRROR"
-    COMPONENTS="main universe"
+    COMPONENTS="main restricted universe multiverse"
     KEYRING=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+    # Ubuntu 的 <suite>-backports 不是每个版本都有，加错了 apt update 会直接
+    # 报 "does not have a Release file" 并失败。所以只给 Debian 加。
+    BACKPORTS=""
     ;;
   *)
     # Debian 的安全仓库是独立的 /debian-security
     SECMIRROR="${MIRROR%/debian}/debian-security"
     COMPONENTS="main contrib non-free non-free-firmware"
     KEYRING=/usr/share/keyrings/debian-archive-keyring.gpg
+    BACKPORTS=1
     ;;
 esac
 
@@ -371,9 +399,11 @@ rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || tru
     echo "deb ${SIGNED}${SECMIRROR} ${SUITE}-security ${COMPONENTS}"
     # backports：参照固件也开着。cockpit-files 这类新版本只在这里有，
     # 开着以后可以直接 apt install，不用像现在这样手工 dpkg 单个 deb。
-    echo "deb ${SIGNED}${MIRROR} ${SUITE}-backports ${COMPONENTS}"
+    if [ -n "${BACKPORTS:-}" ]; then
+        echo "deb ${SIGNED}${MIRROR} ${SUITE}-backports ${COMPONENTS}"
+    fi
 } > /etc/apt/sources.list
-echo "  apt 源：$MIRROR（含 ${SUITE}-updates / ${SUITE}-security）"
+echo "  apt 源：$MIRROR（${SUITE}${BACKPORTS:+ / -updates / -security / -backports}）"
 
 # 关掉 Translation-* 索引。实测 apt update 要下 6.4MB 的 Translation-en，
 # 在 A53 上还要花 4 秒 CPU 解压，纯浪费 —— 关掉后 apt update 从 30s 降到 22s。
