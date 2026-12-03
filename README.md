@@ -44,6 +44,28 @@
 布局不同，所以从 rootfs 直接造镜像；另外 Armbian 官方没有 msm8916 板级支持，
 「重构现成镜像」的前提本身不成立。
 
+## 命名约定
+
+发行版在**每一层命名里都能区分**，不会出现"下了个镜像不知道是哪个系统"：
+
+| 层 | Debian | Ubuntu |
+| --- | --- | --- |
+| Release tag | `MSM8916-Debian13-37` | `MSM8916-Ubuntu2604-37` |
+| Release 标题 | `MSM8916 Debian 13 (trixie) · Ninethree 构建 #37` | `MSM8916 Ubuntu 26.04.1 LTS · ...` |
+| 根文件系统 | `rootfs-msm8916-debian-trixie-jz02v10.img.zst` | `rootfs-msm8916-ubuntu-resolute-jz02v10.img.zst` |
+| 内核镜像 | `boot-msm8916-debian-trixie-jz02v10.img` | `boot-msm8916-ubuntu-resolute-jz02v10.img` |
+| 说明文件 | `msm8916-debian-trixie-jz02v10.INFO.txt` | `msm8916-ubuntu-resolute-jz02v10.INFO.txt` |
+| Actions 任务名 | `debian-trixie / jz02v10` | `ubuntu-resolute / jz02v10` |
+
+同一次运行里选 `both` 时，tag 会拼成 `MSM8916-Debian13-Ubuntu2604-37`，标题同理。
+
+**工作流只有一份**（`build-image.yml`）：一条流水线里除 `mmdebstrap` 的
+suite 和源之外没有别的差异，拆成两份必然漂移。运行时不选 `distro` 输入即可
+控制只构建哪个发行版。
+
+> 内核是**跨发行版复用**的：同一份 `Image.gz` 同时喂给 Debian 和 Ubuntu，
+> 所以内核不带发行版标识，只有 boot.img（含该发行版的 cmdline/根分区 UUID）带。
+
 ## 设备支持
 
 13 个机型对应 **8 份设备树**（UFI001C 系列几个型号共用），完整列表见 `config/devices.conf`。

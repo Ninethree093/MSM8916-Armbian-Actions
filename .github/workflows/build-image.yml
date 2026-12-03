@@ -55,6 +55,8 @@ jobs:
       devices: ${{ steps.p.outputs.devices }}
       distros: ${{ steps.p.outputs.distros }}
       count: ${{ steps.p.outputs.count }}
+      distro_tags: ${{ steps.p.outputs.distro_tags }}
+      distro_labels: ${{ steps.p.outputs.distro_labels }}
     steps:
       - uses: actions/checkout@v4
       - name: 解析配置表
@@ -74,7 +76,9 @@ jobs:
 
           devices = [{'board': r[0], 'dtb': r[3], 'model': r[2], 'note': (r[4] if len(r) > 4 else '')}
                      for r in rows('config/devices.conf')]
-          distros = [{'distro': r[0], 'suite': r[1], 'mirror': r[3], 'label': r[2]}
+          # distros.conf 列序：distro | suite | tag | 显示名 | mirror | 备注
+          distros = [{'distro': r[0], 'suite': r[1], 'tag': r[2],
+                      'label': r[3], 'mirror': r[4]}
                      for r in rows('config/distros.conf')]
 
           want_dev = os.environ.get('IN_DEVICE', 'all')
@@ -92,6 +96,10 @@ jobs:
           print('devices=' + json.dumps(devices, ensure_ascii=False))
           print('distros=' + json.dumps(distros, ensure_ascii=False))
           print('count=' + str(len(devices) * len(distros)))
+          # 发布命名用：单发行版 → MSM8916-Debian13-37；同一次跑两个 →
+          # MSM8916-Debian13-Ubuntu2604-37
+          print('distro_tags=' + '-'.join(d['tag'] for d in distros))
+          print('distro_labels=' + ' + '.join(d['label'] for d in distros))
           PY
         env:
           IN_DEVICE: ${{ inputs.device }}
@@ -253,13 +261,15 @@ jobs:
         if: steps.pack.outputs.count != '0'
         uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd  # v1.21.0
         with:
-          tag: MSM8916-Linux-${{ github.run_number }}
-          name: MSM8916 Linux · Ninethree 构建 #${{ github.run_number }}
+          # 标签与标题按发行版派生：单发行版 MSM8916-Debian13-37 /
+          # MSM8916-Ubuntu2604-37；同跑两个则 MSM8916-Debian13-Ubuntu2604-37
+          tag: MSM8916-${{ needs.setup.outputs.distro_tags }}-${{ github.run_number }}
+          name: MSM8916 ${{ needs.setup.outputs.distro_labels }} · Ninethree 构建 #${{ github.run_number }}
           body: |
             MSM8916 系列的 Debian / Ubuntu 服务器镜像 · **Ninethree** 构建。
 
             - 内核：mainline ${{ inputs.kver_major }}.x（kernel.org 官方源码 + 本仓库自维护的 8 份设备树）
-            - 发行版：${{ inputs.distro }}
+            - 发行版：${{ needs.setup.outputs.distro_labels }}（${{ needs.setup.outputs.distro_tags }}）
             - 机型：${{ inputs.device }}
             - 引导：lk2nd，`root=` 用文件系统 UUID，与分区号无关
 
