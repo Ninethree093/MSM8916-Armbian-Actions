@@ -182,6 +182,16 @@ Windows 不会自动给 RNDIS 装驱动，设备管理器里会看到一个带�
      nmcli con down wifi     # 关热点
      nmcli con up wifi       # 再开
 
+预装软件：Cockpit
+------------------------------------------------
+轻量系统管理面板（Debian 官方源），常驻内存约 40-60MB。
+
+  https://<设备IP>:9090      ← 自签证书，浏览器提示继续即可
+  登录：root / 12345678
+
+功能：服务与日志、终端、CPU/内存曲线、网络（NetworkManager）、磁盘挂载。
+容器管理请用 docker 命令行（故意没装 cockpit-podman，避免再拉一个 Podman）。
+
 预装软件：Docker
 ------------------------------------------------
 Debian 官方 docker.io + docker-compose-v2，开机自启。

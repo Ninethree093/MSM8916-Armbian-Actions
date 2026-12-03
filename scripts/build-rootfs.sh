@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,docker-compose-v2"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,docker-compose-v2,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged"
 
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
@@ -229,6 +229,8 @@ systemctl enable wifi-ap.service >/dev/null 2>&1 || true
 systemctl enable fn-knock.service >/dev/null 2>&1 || true
 # Docker：docker.io 自带 containerd/runc，docker-compose-v2 提供 `docker compose`
 systemctl enable docker.service >/dev/null 2>&1 || true
+# Cockpit：Debian 下是 socket 激活，监听 9090；启用 socket 即可，不用 enable service
+systemctl enable cockpit.socket >/dev/null 2>&1 || true
 systemctl enable ModemManager.service >/dev/null 2>&1 || true
 systemctl enable rmtfs.service >/dev/null 2>&1 || true
 
@@ -320,6 +322,7 @@ cat > /etc/motd <<MOTD
                连上后设备地址 192.168.101.1（与 USB 的 100 网段分开）
                想改连路由器：wifi-mode client 然后用 nmtui
 
+  Cockpit    : https://<设备IP>:9090（系统面板，root / 12345678）
   fn-knock   : http://<设备IP>:7991（首次访问设置管理密码）
 
   USB 模式   : usb-mode host   切主机（插 USB 网卡）

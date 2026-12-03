@@ -299,6 +299,27 @@ docker run --rm --memory 128m alpine uname -m   # 应该输出 aarch64
 > 镜像数据在 `/var/lib/docker`（eMMC 上）。每个镜像动辄几十到几百 MB，
 > 留意 `docker system df`，必要时 `docker system prune`。
 
+## 预装软件：Cockpit
+
+轻量系统管理面板，**Debian 官方源**里的包，不用第三方脚本。
+
+| 项 | 值 |
+| --- | --- |
+| 地址 | `https://<设备IP>:9090`（自签证书，浏览器会提示，继续即可） |
+| 登录 | 系统账号，即 `root` / `12345678` |
+| 常驻内存 | 约 40–60 MB（对比 1Panel 的 ~150MB） |
+| 启动方式 | socket 激活（`cockpit.socket`），不用时几乎不占资源 |
+
+模块：`cockpit-system`（服务/日志/终端/CPU 内存曲线）、`cockpit-networkmanager`
+（对接已有的 NetworkManager）、`cockpit-storaged`（磁盘与挂载）。
+
+**故意没装 `cockpit-podman`**：它管理的是 Podman，会连带拉进第二个容器引擎。
+本镜像用的是 Docker，两个引擎并存既费磁盘也费内存，容器管理请直接用
+`docker` 命令行（或以后加一个 Portainer 这类 Docker 专用 GUI）。
+
+> 464MB 内存下选它的核心理由就是轻：1Panel 空载就要 150MB，那是这台机器
+> 三分之一的内存；Cockpit 约 50MB，剩下的留给你真正要跑的服务。
+
 ## 当前状态
 
 **M1 已实机跑通**（jz02v10 + 屏蔽 modem 的 aboot）：
