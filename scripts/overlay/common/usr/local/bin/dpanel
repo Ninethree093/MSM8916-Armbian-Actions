@@ -1,0 +1,65 @@
+#!/bin/sh
+# dpanel —— 管理 DPanel Lite 容器（中文 Docker 管理面板）
+#
+# 用法：
+#   dpanel            查看状态和访问地址
+#   dpanel up         拉取（如需要）并启动
+#   dpanel down       停止并删除容器
+#   dpanel logs       跟踪日志
+#   dpanel update     拉新版镜像并重建
+set -eu
+
+DIR=/opt/dpanel
+PORT=8807
+
+[ -f "$DIR/compose.yaml" ] || { echo "缺少 $DIR/compose.yaml"; exit 1; }
+command -v docker >/dev/null 2>&1 || { echo "没有 docker 命令"; exit 1; }
+docker info >/dev/null 2>&1 || { echo "Docker 守护进程没在跑：systemctl start docker"; exit 1; }
+
+ip4() {
+    ip -4 -br addr show 2>/dev/null \
+      | awk '$2=="UP"{print $3}' | cut -d/ -f1 \
+      | grep -v '^127\.' | head -1
+}
+
+case "${1:-status}" in
+    status|"")
+        cd "$DIR"
+        if docker ps --format '{{.Names}}' | grep -qx dpanel; then
+            echo "DPanel 运行中"
+        else
+            echo "DPanel 未运行（用 dpanel up 启动）"
+        fi
+        docker compose ps 2>/dev/null || true
+        A=$(ip4)
+        echo
+        echo "面板地址: http://${A:-<设备IP>}:$PORT"
+        echo "首次打开会让你设置管理员账号。"
+        ;;
+    up)
+        cd "$DIR"
+        if ! docker image inspect dpanel/dpanel:lite >/dev/null 2>&1; then
+            echo "本地没有 dpanel/dpanel:lite，开始拉取（约 80MB，需要网络）..."
+            docker pull dpanel/dpanel:lite
+        fi
+        docker compose up -d
+        sleep 2
+        A=$(ip4)
+        echo "已启动: http://${A:-<设备IP>}:$PORT"
+        ;;
+    down)
+        cd "$DIR"; docker compose down
+        echo "已停止"
+        ;;
+    logs)
+        cd "$DIR"; docker compose logs -f --tail=50
+        ;;
+    update)
+        cd "$DIR"; docker compose pull && docker compose up -d
+        echo "已更新"
+        ;;
+    *)
+        echo "用法: dpanel [up|down|logs|update|status]" >&2
+        exit 1
+        ;;
+esac

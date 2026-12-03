@@ -1,0 +1,19 @@
+# DPanel Lite —— 中文 Docker 管理面板
+#
+# 为什么用 lite 而不是 latest：lite 去掉了域名转发功能，不需要占 80/443，
+# 只监听 8807。本镜像里 80/443 要留给 fn-knock 和以后的反向代理。
+#
+# 首次启动需要联网拉镜像（约 80MB）。用 `dpanel up` 启动。
+services:
+  dpanel:
+    image: dpanel/dpanel:lite
+    container_name: dpanel
+    restart: unless-stopped
+    ports:
+      - "8807:8080"
+    environment:
+      APP_NAME: dpanel
+    volumes:
+      # 面板要操作宿主机 Docker，必须挂 socket（等同 root 权限，注意面板密码强度）
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /opt/dpanel/data:/dpanel

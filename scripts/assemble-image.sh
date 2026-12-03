@@ -182,6 +182,18 @@ Windows 不会自动给 RNDIS 装驱动，设备管理器里会看到一个带�
      nmcli con down wifi     # 关热点
      nmcli con up wifi       # 再开
 
+预装软件：DPanel Lite（中文 Docker 面板）
+------------------------------------------------
+镜像里预置了 compose 模板，首次启动需联网拉镜像（约 80MB）。
+
+  dpanel up         启动（之后访问 http://<设备IP>:8807）
+  dpanel            看状态
+  dpanel update     升级
+  dpanel down       停止
+
+面板可管理容器 / 镜像 / 网络 / 卷 / Compose，原生中文界面。
+注意：它挂了 docker.sock，等于宿主机 root 权限，密码要强，别暴露到公网。
+
 预装软件：Cockpit
 ------------------------------------------------
 轻量系统管理面板（Debian 官方源），常驻内存约 40-60MB。
@@ -197,7 +209,7 @@ Windows 不会自动给 RNDIS 装驱动，设备管理器里会看到一个带�
 
 预装软件：Docker
 ------------------------------------------------
-Debian 官方 docker.io + docker-compose-v2，开机自启。
+Debian 官方 `docker.io` + `docker-compose`（v2），开机自启。
 
   docker --version
   docker compose version

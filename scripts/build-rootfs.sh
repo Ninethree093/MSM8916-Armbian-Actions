@@ -82,7 +82,14 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,docker-compose-v2,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged,cockpit-files,cockpit-sosreport"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,docker-compose,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged,cockpit-sosreport"
+
+# 包名预检：一个名字写错就会在 apt 阶段白跑几分钟。
+# （#33 就是栽在 docker-compose-v2 / cockpit-files 这两个不存在的包名上）
+log "预检包名"
+python3 "$REPO/scripts/preflight-packages.py" "$MIRROR" "$SUITE" arm64 \
+  $(echo "$PKGS" | tr ',' ' ')
+echo "  ✓ 包名全部存在"
 
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
@@ -163,6 +170,13 @@ else
   echo "  按参数跳过 fn-knock"
 fi
 
+# ---- 3.75 cockpit-files（只在 trixie-backports 里）----
+if [ "${WITH_COCKPIT_FILES:-true}" = "true" ]; then
+  log "安装 cockpit-files（backports）"
+  OUT="$OUT" MIRROR="$MIRROR" bash "$REPO/scripts/install-backports-deb.sh" cockpit-files || \
+    echo "::warning::cockpit-files 安装失败，Cockpit 少了文件管理页（不影响其它功能）"
+fi
+
 # ---- 3.8 Cockpit 的 Docker 管理页 ----
 if [ "${WITH_COCKPIT_DOCKER:-true}" = "true" ]; then
   log "安装 Cockpit Docker 管理页"
@@ -187,7 +201,7 @@ done
 #      并整份跳过 —— 表现就是 usb0 没有 IP、nmcli 里根本看不到这个连接
 #   2) 其他 overlay 文件（systemd unit、脚本）归属 1001 也不规范
 # 所以统一 chown 回 root，再单独设权限。
-sudo chown -R root:root "$OUT/etc" "$OUT/usr/local" 2>/dev/null || true
+sudo chown -R root:root "$OUT/etc" "$OUT/usr/local" "$OUT/opt" 2>/dev/null || true
 sudo chmod 600 "$OUT"/etc/NetworkManager/system-connections/*.nmconnection 2>/dev/null || true
 
 # ---- 5. chroot 配置 ----
@@ -235,7 +249,7 @@ systemctl enable wifi-ap.service >/dev/null 2>&1 || true
 # 刷了屏蔽 modem 的 aboot 的机器上这些服务会空转，但不影响其它功能。
 # fn-knock：安全网关（反代 + 认证 + WAF + 隧道），管理面板 7991，业务入口 7999
 systemctl enable fn-knock.service >/dev/null 2>&1 || true
-# Docker：docker.io 自带 containerd/runc，docker-compose-v2 提供 `docker compose`
+# Docker：docker.io 自带 containerd/runc；Debian 13 的 docker-compose 就是 v2（2.26.1）
 systemctl enable docker.service >/dev/null 2>&1 || true
 # Cockpit：Debian 下是 socket 激活，监听 9090；启用 socket 即可，不用 enable service
 systemctl enable cockpit.socket >/dev/null 2>&1 || true
@@ -331,6 +345,7 @@ cat > /etc/motd <<MOTD
                想改连路由器：wifi-mode client 然后用 nmtui
 
   Cockpit    : https://<设备IP>:9090（系统面板，root / 12345678）
+  DPanel     : dpanel up 然后 http://<设备IP>:8807（中文 Docker 面板）
   fn-knock   : http://<设备IP>:7991（首次访问设置管理密码）
 
   USB 模式   : usb-mode host   切主机（插 USB 网卡）

@@ -317,7 +317,7 @@ docker run --rm --memory 128m alpine uname -m   # 应该输出 aarch64
 | `cockpit-system` | 概览 / 服务 / 日志 / 终端 / 账户 | ✅ |
 | `cockpit-networkmanager` | 网络（对接已有的 NetworkManager） | ✅ |
 | `cockpit-storaged` | 磁盘、分区、挂载 | ✅ |
-| **`cockpit-files`** | **文件浏览器**（上传/下载/在线编辑） | ✅ |
+| **`cockpit-files`** | **文件浏览器**（上传/下载/在线编辑），来自 **trixie-backports** | ✅ |
 | `cockpit-sosreport` | 生成诊断包（排障时把日志打包发出来） | ✅ |
 
 侧栏还有一项「Docker Manager」（社区插件，见下）。
@@ -342,6 +342,42 @@ Debian 官方源，但**完全没有国际化**（仓库里没有 `po/` 目录�
 
 > 464MB 内存下选它的核心理由就是轻：1Panel 空载就要 150MB，那是这台机器
 > 三分之一的内存；Cockpit 约 50MB，剩下的留给你真正要跑的服务。
+
+## 预装软件：DPanel（中文 Docker 面板）
+
+镜像里预置了 **DPanel Lite** 的 compose 模板和一条管理命令，但**镜像不预拉**——
+首次启动要联网下载（约 80MB）。
+
+```sh
+dpanel            # 看状态 + 访问地址
+dpanel up         # 拉镜像（如需要）并启动
+dpanel logs       # 跟踪日志
+dpanel update     # 拉新版并重建
+dpanel down       # 停止
+```
+
+启动后访问 `http://<设备IP>:8807`，首次打开设置管理员账号。
+
+**为什么选它**（对比见下）：
+
+- **原生中文**（作者中文母语，文档/社区都是中文）比翻译版顺手
+- **能管散装容器**，不只是 Compose 栈（Dockge 只能管栈）
+- Go 写、月更（v1.11.3 / 2026-11-30）、4.2k star
+- 用 **lite** 版本，不占 80/443，和 `fn-knock` 不冲突
+
+**为什么镜像里不预拉镜像**：预拉等于把「2026 年 12 月的某个镜像」冻进固件，
+两个月后就过期，还得重刷机才能升级。现在这样 `dpanel update` 就能升级。
+
+> ⚠️ 面板挂了 `/var/run/docker.sock`，等于对宿主机有 root 权限。
+> 密码要强，**不要**把 8807 暴露到公网。
+
+### 容器管理有三种方式，按需选
+
+| 方式 | 界面语言 | 能力 | 额外内存 |
+| --- | --- | --- | --- |
+| `Cockpit` → Docker Manager | 英文 | 容器启停/日志/终端/镜像 | 0（前端页） |
+| **`DPanel`** | **中文** | 容器 + 镜像 + 网络 + 卷 + Compose + 文件 | ~60MB |
+| `docker` 命令行 | — | 全部 | 0 |
 
 ## 当前状态
 
