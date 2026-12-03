@@ -310,8 +310,21 @@ docker run --rm --memory 128m alpine uname -m   # 应该输出 aarch64
 | 常驻内存 | 约 40–60 MB（对比 1Panel 的 ~150MB） |
 | 启动方式 | socket 激活（`cockpit.socket`），不用时几乎不占资源 |
 
-模块：`cockpit-system`（服务/日志/终端/CPU 内存曲线）、`cockpit-networkmanager`
-（对接已有的 NetworkManager）、`cockpit-storaged`（磁盘与挂载）。
+模块：
+
+| 包 | 页面 | 中文 |
+| --- | --- | --- |
+| `cockpit-system` | 概览 / 服务 / 日志 / 终端 / 账户 | ✅ |
+| `cockpit-networkmanager` | 网络（对接已有的 NetworkManager） | ✅ |
+| `cockpit-storaged` | 磁盘、分区、挂载 | ✅ |
+| **`cockpit-files`** | **文件浏览器**（上传/下载/在线编辑） | ✅ |
+| `cockpit-sosreport` | 生成诊断包（排障时把日志打包发出来） | ✅ |
+
+侧栏还有一项「Docker Manager」（社区插件，见下）。
+
+**没装 45Drives 的 `cockpit-identities` / `cockpit-navigator`**：它们虽然进了
+Debian 官方源，但**完全没有国际化**（仓库里没有 `po/` 目录，纯英文），
+不符合本项目的中文要求。
 
 **容器管理**：装了社区插件 `cockpit-dockermanager`（侧栏出现「Docker Manager」）。
 它是个 **22 KB 的纯前端插件**（`Architecture: all`，无任何依赖），通过

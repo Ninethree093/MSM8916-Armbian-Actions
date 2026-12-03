@@ -189,7 +189,8 @@ Windows 不会自动给 RNDIS 装驱动，设备管理器里会看到一个带�
   https://<设备IP>:9090      ← 自签证书，浏览器提示继续即可
   登录：root / 12345678
 
-功能：服务与日志、终端、CPU/内存曲线、网络（NetworkManager）、磁盘挂载。
+功能：服务与日志、终端、CPU/内存曲线、网络（NetworkManager）、磁盘挂载、
+文件浏览器（上传/下载/在线编辑）、诊断包生成。全部中文界面。
 
 侧栏还有一项「Docker Manager」（社区插件 cockpit-dockermanager，22KB 纯前端，
 不占内存）：容器启停/日志/终端、镜像管理。比 Portainer 简单，日常够用。
