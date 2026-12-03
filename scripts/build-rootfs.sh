@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,docker-compose-v2"
 
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
@@ -227,6 +227,8 @@ systemctl enable wifi-ap.service >/dev/null 2>&1 || true
 # 刷了屏蔽 modem 的 aboot 的机器上这些服务会空转，但不影响其它功能。
 # fn-knock：安全网关（反代 + 认证 + WAF + 隧道），管理面板 7991，业务入口 7999
 systemctl enable fn-knock.service >/dev/null 2>&1 || true
+# Docker：docker.io 自带 containerd/runc，docker-compose-v2 提供 `docker compose`
+systemctl enable docker.service >/dev/null 2>&1 || true
 systemctl enable ModemManager.service >/dev/null 2>&1 || true
 systemctl enable rmtfs.service >/dev/null 2>&1 || true
 
@@ -243,6 +245,17 @@ systemctl enable getty@ttyMSM0.service >/dev/null 2>&1 || true
 # USB ACM 串口也起一个 getty：插到电脑上会多一个 COM 口（如 COM17），
 # 用它就能登录，不依赖网络 —— 无网络时唯一的救命入口
 systemctl enable getty@ttyGS0.service >/dev/null 2>&1 || true
+
+# Docker：默认的 json-file 日志会无限增长，在 eMMC 上迟早撑爆磁盘。
+# 限制单文件 10MB、最多 2 份，等于每个容器最多 20MB 日志。
+mkdir -p /etc/docker
+cat > /etc/docker/daemon.json <<'DOCKERD'
+{
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "2" },
+  "data-root": "/var/lib/docker"
+}
+DOCKERD
 
 # zram：把一半内存压成 swap。464MB 的机器上，apt/dpkg 装大包时
 # 内存峰值很容易打满，没有 swap 会直接 OOM 掉服务。

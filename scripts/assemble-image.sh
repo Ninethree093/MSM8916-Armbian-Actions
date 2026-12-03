@@ -182,6 +182,19 @@ Windows 不会自动给 RNDIS 装驱动，设备管理器里会看到一个带�
      nmcli con down wifi     # 关热点
      nmcli con up wifi       # 再开
 
+预装软件：Docker
+------------------------------------------------
+Debian 官方 docker.io + docker-compose-v2，开机自启。
+
+  docker --version
+  docker compose version
+  docker run --rm --memory 128m alpine uname -m
+
+容器日志已限制为单文件 10MB / 最多 2 份（/etc/docker/daemon.json），
+避免 json-file 日志把 eMMC 写满。
+
+本机内存 464MB，跑容器请加 --memory 限制，优先用小镜像。
+
 预装软件：fn-knock
 ------------------------------------------------
 自托管安全网关（反向代理 + 认证 + WAF + DDNS + 内网穿透），已随镜像装好并开机自启。

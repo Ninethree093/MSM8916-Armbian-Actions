@@ -275,6 +275,30 @@ ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}="1"
 > ⚠️ **别把 7991 直接暴露到公网**（官方也这么警告）。远程管理请走 VPN，
 > 或用 fn-knock 自己配带 HTTPS 和访问控制的反向代理。
 
+## 预装软件：Docker
+
+用 Debian 官方的 `docker.io`（引擎 + containerd + runc）和 `docker-compose-v2`
+（提供 `docker compose`），开机自启。
+
+```sh
+docker --version
+docker compose version
+docker run --rm --memory 128m alpine uname -m   # 应该输出 aarch64
+```
+
+内核侧已确认齐备：命名空间全套、cgroup v2（含 MEMCG / CGROUP_BPF）、
+`OVERLAY_FS`、`VETH`、`BRIDGE_NETFILTER`、`NF_NAT`、`SECCOMP`、`MACVLAN` / `IPVLAN`。
+
+**日志限制**（`/etc/docker/daemon.json`）：默认的 `json-file` 日志会无限增长，
+在 eMMC 上迟早撑爆磁盘，所以限制成单文件 10MB、最多 2 份 —— 每个容器封顶 20MB。
+
+> ⚠️ **内存只有 464MB**。Docker 守护进程本身约占 50MB，跑容器请务必加
+> `--memory` 限制，优先选 alpine 这类小镜像。真要跑多个服务，建议先上 zram
+> （已默认启用，约 232MB）并观察 `free -m`。
+>
+> 镜像数据在 `/var/lib/docker`（eMMC 上）。每个镜像动辄几十到几百 MB，
+> 留意 `docker system df`，必要时 `docker system prune`。
+
 ## 当前状态
 
 **M1 已实机跑通**（jz02v10 + 屏蔽 modem 的 aboot）：
