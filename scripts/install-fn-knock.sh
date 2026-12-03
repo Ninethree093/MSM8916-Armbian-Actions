@@ -53,7 +53,11 @@ echo "  sha256 ✓"
 sudo mkdir -p "$OUT/opt/fn-knock" "$OUT/etc/fn-knock" "$OUT/var/lib/fn-knock" "$OUT/usr/local/bin"
 sudo tar -xzf "$TMP/pkg.tar.gz" -C "$OUT/opt/fn-knock"
 sudo mv "$OUT/opt/fn-knock/fn-knock" "$OUT/opt/fn-knock/$VER"
-sudo ln -sfn "/opt/fn-knock/$VER" "$OUT/opt/fn-knock/current"
+# 软链必须是**相对**的："2.5.12" 而不是 "/opt/fn-knock/2.5.12"。
+# 绝对路径的软链在宿主机上检查 $OUT/opt/fn-knock/current/bin/knock 时，
+# 内核会去宿主的 /opt/fn-knock/2.5.12 找（不存在），断言直接失败；
+# 相对软链在宿主机和 chroot 里都能正确解析。
+sudo ln -sfn "$VER" "$OUT/opt/fn-knock/current"
 
 # 环境文件里有端口配置，权限收紧（服务以 root 跑）
 sudo install -o root -g root -m 600 \
@@ -77,6 +81,9 @@ for f in "$OUT/opt/fn-knock/current/bin/knock" \
          "$OUT/opt/fn-knock/current/bin/fn-knock-entrypoint"; do
   sudo test -x "$f" || { echo "::error::缺少可执行文件 $f"; exit 1; }
 done
-sudo test -f "$OUT/opt/fn-knock/current/release.json" || { echo "::error::缺少 release.json"; exit 1; }
+sudo test -f "$OUT/opt/fn-knock/current/release.json" || {
+  echo "::error::缺少 release.json"
+  sudo ls -l "$OUT/opt/fn-knock/" 2>&1 | sed 's/^/    /'
+  exit 1; }
 
 echo "  已铺到 /opt/fn-knock/$VER，current 已指向它"
