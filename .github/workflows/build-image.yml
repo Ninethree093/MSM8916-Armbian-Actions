@@ -44,6 +44,29 @@ on:
         type: boolean
         default: true
 
+  # 允许被 build-debian.yml / build-ubuntu.yml 以 workflow_call 复用。
+  # 注意 workflow_call 的输入只支持 string / boolean / number，没有 choice，
+  # 所以这里把 distro 和 device 声明成 string（命令行式传值，不做下拉校验）。
+  # 两份输入是独立的命名空间，调用时都用 inputs.xxx 引用。
+  workflow_call:
+    inputs:
+      distro:
+        description: '发行版：debian / ubuntu / both'
+        type: string
+        default: 'debian'
+      device:
+        description: '机型号，或 all'
+        type: string
+        default: 'jz02v10'
+      kver_major:
+        description: '内核系列（mainline stable）'
+        type: string
+        default: '6.18'
+      upload:
+        description: '发布到 Release'
+        type: boolean
+        default: true
+
 permissions:
   contents: write
   actions: write

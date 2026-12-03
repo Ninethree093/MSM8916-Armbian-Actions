@@ -59,9 +59,22 @@
 
 同一次运行里选 `both` 时，tag 会拼成 `MSM8916-Debian13-Ubuntu2604-37`，标题同理。
 
-**工作流只有一份**（`build-image.yml`）：一条流水线里除 `mmdebstrap` 的
-suite 和源之外没有别的差异，拆成两份必然漂移。运行时不选 `distro` 输入即可
-控制只构建哪个发行版。
+**构建逻辑只有一份**（`build-image.yml`，同时支持 `workflow_dispatch` 和
+`workflow_call`）。一条流水线里除 `mmdebstrap` 的 suite 和源之外没有别的差异，
+写两份必然漂移。
+
+Actions 页面上是两个入口，点哪个就构建哪个发行版：
+
+| 入口 | 文件 | 用途 |
+| --- | --- | --- |
+| `Build_MSM8916_Linux` | `build-image.yml` | 主入口，`distro` 可选 debian / ubuntu / both |
+| `Build_MSM8916_Ubuntu` | `build-ubuntu.yml` | 固定 `distro=ubuntu` 的薄壳，调用上面那个 |
+
+> ⚠️ **Ubuntu 分支尚未实机验证。** 配置行（`ubuntu | resolute | Ubuntu2604`）
+> 和构建路径都已就绪，但还没在设备上跑过：`mmdebstrap` 的 Ubuntu 变体参数、
+> `network-manager` 在 Ubuntu 下的包名差异、以及 Ubuntu 26.04 的
+> `systemd` / `wpasupplicant` 版本行为都还没验证。第一次构建如果有问题，
+> 大概率出在 `build-rootfs.sh` 里 `case "$DISTRO" in ubuntu)` 那一支。
 
 > 内核是**跨发行版复用**的：同一份 `Image.gz` 同时喂给 Debian 和 Ubuntu，
 > 所以内核不带发行版标识，只有 boot.img（含该发行版的 cmdline/根分区 UUID）带。
