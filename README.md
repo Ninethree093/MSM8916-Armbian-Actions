@@ -473,6 +473,38 @@ dpanel down       # 停止
 | **`DPanel`** | **中文** | 容器 + 镜像 + 网络 + 卷 + Compose + 文件 | ~60MB |
 | `docker` 命令行 | — | 全部 | 0 |
 
+## 预装服务：`svc` 一键开关
+
+镜像里预装了 10 个常用服务，但**默认全部不启动**——464MB 内存全开会爆，
+所以约定是「装好、要用再开」。
+
+```sh
+svc list              # 全部服务：状态 / 端口 / 说明
+svc up qbittorrent    # 启动（简写 svc up qb 也行）
+svc down qbittorrent
+svc open filebrowser  # 只打印访问地址和初始账号
+svc logs mihomo       # 跟日志
+```
+
+| 服务 | 地址 | 说明 |
+| --- | --- | --- |
+| Samba | `\\<设备IP>\share` | 账号 `user` / 12345678，共享目录 `/srv/files` |
+| AriaNg + aria2 | `:6801` | AriaNg 中文界面，RPC 在 6800，密钥在 `/etc/aria2/aria2.conf` |
+| qBittorrent | `:8082` | 中文 WebUI，首次密码在日志里 |
+| Syncthing | `:8384` | 中文，同步目录 `/var/lib/syncthing` |
+| FileBrowser | `:8081` | 中文文件管理，`admin` / `admin` |
+| dufs | `:5050` | 极简文件服务 + WebDAV，`admin` / 12345678 |
+| Typecho | `:8083` | 中文博客，首次打开是安装向导（选 SQLite） |
+| Cloudflare Tunnel | — | token 写进 `/etc/cloudflared/tunnel.env` |
+| frpc | — | 配置 `/etc/frp/frpc.toml` |
+| mihomo + metacubexd | `:9092` | 代理内核，面板填 `:9091` + secret |
+
+常驻内存实测（jz02v10）：smbd 26MB、qbittorrent-nox 41MB、syncthing 14MB、
+aria2 11MB。**别同时开太多**，尤其 qBittorrent 跑大种子时。
+
+nginx 是唯一常开的（约 8MB）：它给 AriaNg（6801）、metacubexd（9092）、
+Typecho（8083）当静态服务器。php-fpm 只在 `svc up typecho` 时拉起。
+
 ## 为什么不是 Armbian
 
 一句话：**Armbian 的价值在 BSP 层，而 msm8916 没有 BSP 可用。**
