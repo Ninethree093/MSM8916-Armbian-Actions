@@ -170,16 +170,9 @@ else
   echo "  按参数跳过 fn-knock"
 fi
 
-# ---- 3.7 Cockpit 端口页（自带插件）----
-for f in manifest.json index.html app.js style.css; do
-    [ -f "$OUT/usr/share/cockpit/ports/$f" ] || { echo "::error::缺少端口插件文件 $f"; exit 1; }
-done
-echo "  ✓ 端口插件就位（/usr/share/cockpit/ports）"
-
-for f in manifest.json index.html app.js style.css; do
-    [ -f "$OUT/usr/share/cockpit/docker/$f" ] || { echo "::error::缺少 Docker 插件文件 $f"; exit 1; }
-done
-echo "  ✓ Docker 启停页就位（/usr/share/cockpit/docker）"
+# 注意：Cockpit 两个自写插件（ports / docker）的存在性检查**不在这里**。
+# 它们的文件来自 overlay，而 overlay 在第 4 节才铺进去；放这里检查必然失败
+# （Build_MSM8916_Debian #9 就是这么红的）。检查已移到 overlay 之后。
 
 # ---- 3.75 cockpit-files（只在 trixie-backports 里）----
 if [ "${WITH_COCKPIT_FILES:-true}" = "true" ]; then
@@ -204,6 +197,19 @@ for d in "$REPO/scripts/overlay/common" "$REPO/scripts/overlay/distro/$SUITE" "$
     sudo cp -a "$d/." "$OUT/"
   fi
 done
+
+# ---- 4.5 自写 Cockpit 插件存在性（必须在 overlay 之后）----
+# 这两页是 overlay 里的静态文件，不是 apt 包。少一个文件 → Cockpit 侧栏点进去
+# 是空白页，而构建本身不会报错，所以逐个断言。
+for f in manifest.json index.html app.js style.css; do
+    [ -f "$OUT/usr/share/cockpit/ports/$f" ] || { echo "::error::缺少端口插件文件 $f"; exit 1; }
+done
+echo "  ✓ 端口插件就位（/usr/share/cockpit/ports）"
+
+for f in manifest.json index.html app.js style.css; do
+    [ -f "$OUT/usr/share/cockpit/docker/$f" ] || { echo "::error::缺少 Docker 插件文件 $f"; exit 1; }
+done
+echo "  ✓ Docker 启停页就位（/usr/share/cockpit/docker）"
 
 # overlay 完整性自检（两道，都是踩过坑才加的）：
 #  1) 不能有 CR。带 CR 的脚本会出现「反斜杠续行后跟 CR」→ `||` 跑到行首 → 语法错误；
