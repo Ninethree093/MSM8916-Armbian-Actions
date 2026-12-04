@@ -94,7 +94,9 @@ PKGS="$PKGS,samba,samba-common-bin,aria2,qbittorrent-nox,syncthing,nginx,php-fpm
 # nftables 只给可选的 fw 防火墙用（默认关闭）；etherwake 是网络唤醒的发包工具
 PKGS="$PKGS,nftables,etherwake"
 # 命令行日常工具：编辑器（nano 在主列表里）、多窗口、文件类型识别、目录树、压缩包
-PKGS="$PKGS,vim,tmux,file,tree,zip,ncdu"
+# 用 vim-tiny 而不是 vim：完整 vim 要拉 vim-runtime（38MB），而这机器上
+# 就是改改配置文件、看看日志，tiny 够用（命令兼容，只是没有语法高亮和插件）。
+PKGS="$PKGS,vim-tiny,tmux,file,tree,zip,ncdu"
 
 # 包名预检：一个名字写错就会在 apt 阶段白跑几分钟。
 # （#33 就是栽在 docker-compose-v2 / cockpit-files 这两个不存在的包名上）
@@ -380,6 +382,19 @@ echo "  ✓ 四个自写 Cockpit 页就位（ports / docker / temp / wol）"
 [ -f "$OUT/usr/share/doc/msm8916/使用说明.md" ] || { echo "::error::缺少使用说明文档"; exit 1; }
 [ -x "$OUT/usr/local/bin/msm8916-help" ] || { echo "::error::msm8916-help 缺失或不可执行"; exit 1; }
 echo "  ✓ 使用说明就位（MOTD 在 chroot 阶段清空，随后会断言）"
+
+# vim-tiny 只装 /usr/bin/vim.tiny，`vi` 由 alternatives 指过去，但**没有 `vim` 这个命令**。
+# 绝大多数人第一反应就是敲 vim，找不到命令会以为没装编辑器，所以补一个软链。
+# 以后想换完整版：apt install vim 然后 rm /usr/local/bin/vim（/usr/bin/vim 会接管）。
+if [ ! -e "$OUT/usr/bin/vim" ] && [ -x "$OUT/usr/bin/vim.tiny" ]; then
+    sudo mkdir -p "$OUT/usr/local/bin"
+    sudo ln -sf /usr/bin/vim.tiny "$OUT/usr/local/bin/vim"
+fi
+if [ ! -x "$OUT/usr/bin/vim.tiny" ] && [ ! -x "$OUT/usr/bin/vim" ]; then
+    echo "::error::没有任何 vim 可执行（vim-tiny 没装上？）"; exit 1
+fi
+if [ -e "$OUT/usr/bin/vim" ]; then ed="完整 vim"; else ed="vim → vim.tiny"; fi
+echo "  ✓ 编辑器：$ed"
 
 # overlay 完整性自检（两道，都是踩过坑才加的）：
 #  1) 不能有 CR。带 CR 的脚本会出现「反斜杠续行后跟 CR」→ `||` 跑到行首 → 语法错误；

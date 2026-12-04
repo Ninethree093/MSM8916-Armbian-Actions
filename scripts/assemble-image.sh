@@ -242,7 +242,8 @@ Windows 不会自动给 RNDIS 装驱动，设备管理器里会看到一个带�
 
 编辑器与常用工具（都已预装）
 ------------------------------------------------
-  nano / vim / vi           编辑器（vim 9.1，带语法高亮）
+  nano / vim / vi           编辑器（vim 是 vim-tiny，命令兼容但无语法高亮；
+                            /usr/local/bin/vim 是硬链到 vim.tiny 的软链）
   tmux                      多窗口/断线不丢会话
   file tree zip ncdu       文件类型、目录树、打压缩包、磁盘占用排行
   htop ss iw iptables      进程、端口、无线、防火墙排查

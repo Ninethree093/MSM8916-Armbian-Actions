@@ -599,13 +599,17 @@ Debian 的 minbase 里只有 `nano`，其余都是这次加的（arm64 原生包
 | 工具 | 用途 | 体积 |
 | --- | --- | --- |
 | `nano` | 简单编辑器，上手最快 | 2.8 MB |
-| `vim` / `vi` | Vim 9.1，带语法高亮 | 44 MB（`vim-runtime` 占 38 MB） |
+| `vim` / `vi` | Vim 9.1（**vim-tiny**），命令兼容、无语法高亮 | 1.5 MB |
 | `tmux` | 多窗口、SSH 断了会话不丢 | 1.2 MB |
 | `file` `tree` `zip` `ncdu` | 文件类型、目录树、压缩、磁盘占用排行 | ~1.2 MB |
 | `htop` `ss` `iw` `iptables` | 进程、端口、无线、防火墙排查 | 已在镜像里 |
 
-> 想再瘦一点可以把 `vim` 换成 `vim-tiny`（1 MB，无语法高亮）：
-> 改 `scripts/build-rootfs.sh` 里 PKGS 的 `vim` → `vim-tiny`。
+> 为什么是 `vim-tiny`：完整版 `vim` 会连带 `vim-runtime`（38 MB），而这台机器上
+> 就是改配置、看日志，tiny 的命令完全兼容。想要语法高亮再 `apt install vim`。
+>
+> `vim-tiny` 只提供 `/usr/bin/vim.tiny` 和 `vi`（alternatives），**没有 `vim` 这个命令**，
+> 所以构建时补了软链 `/usr/local/bin/vim` → `/usr/bin/vim.tiny`。以后装了完整版，
+> 删掉这条软链（`rm /usr/local/bin/vim`）就会用回 `/usr/bin/vim`。
 
 ## 为什么不是 Armbian
 
