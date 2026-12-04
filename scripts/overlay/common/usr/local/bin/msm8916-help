@@ -1,0 +1,17 @@
+#!/bin/sh
+# msm8916-help —— 打开固件自带的使用说明
+#
+# 内容在 /usr/share/doc/msm8916/使用说明.md（纯文本 + Markdown 标记，
+# 不需要渲染就能读）。原来这些是登录时打在 MOTD 上的，太长而且一屏刷过去，
+# 改成按需查看。
+set -eu
+
+DOC=/usr/share/doc/msm8916/使用说明.md
+
+[ -f "$DOC" ] || { echo "找不到 $DOC（固件可能不完整）" >&2; exit 1; }
+
+# less 优先（可翻页/搜索），没有就直接 cat
+if [ -t 1 ] && command -v less >/dev/null 2>&1; then
+    exec less -R "$DOC"
+fi
+cat "$DOC"

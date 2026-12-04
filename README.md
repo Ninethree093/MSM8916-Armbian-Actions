@@ -561,6 +561,52 @@ NAT / FORWARD 规则。开了 `fw` 之后也只拦「上行侧新入站」——
 （`wwan*`、`rmnet*`）的入站扫描。FORWARD 一律不碰，否则热点共享和容器网络
 会一起断。
 
+## 自带使用说明：`msm8916-help`
+
+登录时**不再打一大屏 MOTD**。那份内容（每种连法、12 个服务的开关与端口、
+命令行工具、改热点/端口/机型、已知限制、排障）搬进了固件里的文档：
+
+```sh
+msm8916-help                                   # less 翻页，q 退出
+less /usr/share/doc/msm8916/使用说明.md         # 直接看
+```
+
+理由很实际：原来那屏有 40 多行，SSH 一登录就刷过去，翻回去还得翻终端历史；
+而且里面全是 `<设备IP>` 这种占位符，第一次看的人反而更懵。
+
+`/etc/motd` 现在是**空文件**（不是删掉 —— 有些 PAM 配置会因文件缺失报警告）。
+
+**顺带去掉了 Cockpit 那行动态提示。** Cockpit 的 `cockpit-issue.service` 会往
+`/etc/issue.d/cockpit.issue` 里写：
+
+```
+Web console: https://jz02v10:90/ or https://192.168.10.44:90/
+```
+
+主机名和 IP 是取当次启动的，属于「本机此刻」而非通用信息，和 `/etc/issue`
+的风格也不一致，所以删符号链接 + `systemctl mask cockpit-issue.service`。
+
+登录后只剩 `/etc/issue` 那一行：
+
+```
+MSM8916 Debian (Ninethree) \n \l
+```
+
+## 预装编辑器与常用工具
+
+Debian 的 minbase 里只有 `nano`，其余都是这次加的（arm64 原生包）：
+
+| 工具 | 用途 | 体积 |
+| --- | --- | --- |
+| `nano` | 简单编辑器，上手最快 | 2.8 MB |
+| `vim` / `vi` | Vim 9.1，带语法高亮 | 44 MB（`vim-runtime` 占 38 MB） |
+| `tmux` | 多窗口、SSH 断了会话不丢 | 1.2 MB |
+| `file` `tree` `zip` `ncdu` | 文件类型、目录树、压缩、磁盘占用排行 | ~1.2 MB |
+| `htop` `ss` `iw` `iptables` | 进程、端口、无线、防火墙排查 | 已在镜像里 |
+
+> 想再瘦一点可以把 `vim` 换成 `vim-tiny`（1 MB，无语法高亮）：
+> 改 `scripts/build-rootfs.sh` 里 PKGS 的 `vim` → `vim-tiny`。
+
 ## 为什么不是 Armbian
 
 一句话：**Armbian 的价值在 BSP 层，而 msm8916 没有 BSP 可用。**

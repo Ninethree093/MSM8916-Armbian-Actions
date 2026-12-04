@@ -93,6 +93,8 @@ PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbuti
 PKGS="$PKGS,samba,samba-common-bin,aria2,qbittorrent-nox,syncthing,nginx,php-fpm,php-sqlite3,php-mbstring,php-curl,php-xml,php-gd,unzip"
 # nftables 只给可选的 fw 防火墙用（默认关闭）；etherwake 是网络唤醒的发包工具
 PKGS="$PKGS,nftables,etherwake"
+# 命令行日常工具：编辑器（nano 在主列表里）、多窗口、文件类型识别、目录树、压缩包
+PKGS="$PKGS,vim,tmux,file,tree,zip,ncdu"
 
 # 包名预检：一个名字写错就会在 apt 阶段白跑几分钟。
 # （#33 就是栽在 docker-compose-v2 / cockpit-files 这两个不存在的包名上）
@@ -373,6 +375,15 @@ for p in ports docker temp wol; do
     done
 done
 echo "  ✓ 四个自写 Cockpit 页就位（ports / docker / temp / wol）"
+
+# 使用说明：MOTD 已经清空，全部内容靠这两个东西
+[ -f "$OUT/usr/share/doc/msm8916/使用说明.md" ] || { echo "::error::缺少使用说明文档"; exit 1; }
+[ -x "$OUT/usr/local/bin/msm8916-help" ] || { echo "::error::msm8916-help 缺失或不可执行"; exit 1; }
+# MOTD 必须是空的：内容已经搬到文档里，登录时不该再刷一屏
+if [ -s "$OUT/etc/motd" ]; then
+    echo "::error::/etc/motd 不是空的（内容应该只在 msm8916-help 里）"; exit 1
+fi
+echo "  ✓ 使用说明就位，MOTD 已清空"
 
 # overlay 完整性自检（两道，都是踩过坑才加的）：
 #  1) 不能有 CR。带 CR 的脚本会出现「反斜杠续行后跟 CR」→ `||` 跑到行首 → 语法错误；
@@ -715,44 +726,17 @@ cat > /etc/issue <<ISSUE
 MSM8916 $OSNAME (Ninethree) \\n \\l
 ISSUE
 
-cat > /etc/motd <<MOTD
+# 登录提示不再直接打一大屏：内容太长，一屏刷过去根本看不清，而且里面
+# 还有 <设备IP> 这种占位符。改成写进文档，按需用 `msm8916-help` 翻。
+# MOTD 留空（不是删文件 —— 有些 PAM 配置会因为文件缺失报警告）。
+: > /etc/motd
 
-  MSM8916 $OSNAME   ·   Ninethree 构建
-  ==================================================
-
-  设备      : $BOARD
-  内核      : $KREL
-  登录      : root / 12345678（首次登录后请改密码） 或 user
-
-  USB 网卡   : 192.168.100.1（DHCP 自动分配 .10~.100）
-               插上电脑约 30 秒后出现，直接 ssh root@192.168.100.1
-
-  WiFi 热点  : MSM8916-Ninethree / 12345678
-               连上后设备地址 192.168.101.1（与 USB 的 100 网段分开）
-               想改连路由器：wifi-mode client 然后用 nmtui
-
-  Cockpit    : https://<设备IP>:90（系统面板，root / 12345678）
-               侧栏另有三页自写工具：端口、Docker、温度、网络唤醒
-  DPanel     : dpanel up 然后 http://<设备IP>:8807（中文 Docker 面板）
-
-  服务开关   : svc list          看全部（默认都不自启）
-               svc up simadmin    3000  SIM/eSIM/短信面板（中文）
-               svc up fn-knock    7991  安全网关
-               svc up mihomo      9090/ui  代理面板
-  fn-knock   : 默认不启动，用 svc up fn-knock 开
-
-  温度       : temp              各传感器摄氏度（Cockpit「温度」页同源）
-  网络唤醒   : wol add nas AA:BB:CC:DD:EE:FF   然后 wol nas
-  防火墙     : fw status         默认关闭；fw on 开（90 秒内 fw keep 确认）
-
-  USB 模式   : usb-mode host   切主机（插 USB 网卡）
-               usb-mode device 切回设备模式（默认，192.168.100.1）
-               刷完机默认是设备模式，改过之后重启仍然保持
-
-  换机型     : 改 /boot/extlinux/extlinux.conf 的 DEVICETREE 行
-               8 份机型 dtb 都在 /boot/dtb/
-
-MOTD
+# Cockpit 会往 /etc/issue.d/cockpit.issue 里塞一行
+# "Web console: https://<主机名>:90/ or https://<IP>:90/" ——
+# 这是本机此刻的地址，不是通用内容，而且和 /etc/issue 的主题不符，去掉。
+# （cockpit.socket 的 ExecStartPost 还会重建符号链接，所以直接 mask 服务）
+rm -f /etc/issue.d/cockpit.issue
+systemctl mask cockpit-issue.service >/dev/null 2>&1 || true
 
 # os-release 里标注构建者（不动 PRETTY_NAME，避免影响 apt）
 grep -q '^BUILD_BY=' /etc/os-release 2>/dev/null \
