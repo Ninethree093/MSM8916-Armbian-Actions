@@ -9,7 +9,9 @@ RemainAfterExit=yes
 ExecStart=/usr/local/sbin/wifi-ap-setup
 ExecStop=/usr/bin/pkill -F /run/dnsmasq-wlan.pid
 ExecStop=/usr/bin/pkill -F /run/hostapd-wlan.pid
-ExecStop=/usr/bin/pkill -f "wpa_supplicant -B -Dnl80211 -iwlan0"
+# 兜底路径（wpa_supplicant 起 AP）也要按 pid 文件杀，不能 pkill -f 匹配命令行：
+# 那样会把任何命令行里带这串字符的进程一起杀掉 —— 实测把自己的 SSH 会话杀过两次。
+ExecStop=/usr/bin/pkill -F /run/wpa_supplicant-wlan.pid
 
 [Install]
 WantedBy=multi-user.target

@@ -27,20 +27,39 @@ iw dev "$IF" set type __ap 2>/dev/null || true
 ip link set "$IF" up
 ip addr add "$ADDR" dev "$IF" 2>/dev/null || true
 
-# 清掉可能残留的实例再起，避免接口被占用
+# 清掉可能残留的实例再起，避免接口被占用。
+# 一律按 pid 文件杀，不用 pkill -f：后者会把命令行里带同样字符串的进程
+# （包括正在跑这条命令的 shell 自己）一并杀掉，实测杀掉过 SSH 会话。
 pkill -F /run/hostapd-wlan.pid 2>/dev/null || true
-pkill -f "wpa_supplicant -B -Dnl80211 -i$IF" 2>/dev/null || true
+pkill -F /run/wpa_supplicant-wlan.pid 2>/dev/null || true
 pkill -F /run/dnsmasq-wlan.pid 2>/dev/null || true
 sleep 1
 
 started=0
-if hostapd -B -P /run/hostapd-wlan.pid "$CONF" 2>/dev/null; then
-    sleep 3
-    # hostapd -B 只是"把进程放后台"，起来后也可能因为驱动不支持某个能力
-    # 而立即退出（比如 ht_capab 里写了不支持的项）。所以校验一下 ssid。
+# hostapd 的日志留一份：它出错时（ht_capab 不支持、信道不可用）只会写 stderr，
+# 丢掉就只能靠猜。#12 实机就是「hostapd 其实起来了、脚本却以为没起来」。
+HPLOG=/run/hostapd-wlan.log
+: > "$HPLOG" 2>/dev/null || HPLOG=/dev/null
+
+if hostapd -B -P /run/hostapd-wlan.pid "$CONF" >>"$HPLOG" 2>&1; then
+    # 不能固定 sleep 几秒就下结论：配置里有 country_code 时，hostapd 会停在
+    # COUNTRY_UPDATE 等监管域更新（本机 regulatory.db 签名过不了，要等通道
+    # 列表超时，约 10 秒），此期间 AP 还没起来。固定 sleep 3 会把它误判成
+    # 「起不来」而退回 wpa_supplicant —— #12 实机就是这个现象：
+    # 热点能用，但跑的是 wpa_supplicant，延迟回到 30~180ms。
+    # 所以这里轮询，最多等 20 秒。
+    i=0
+    while [ "$i" -lt 40 ]; do
+        iw dev "$IF" info 2>/dev/null | grep -q 'ssid ' && break
+        sleep 0.5
+        i=$((i+1))
+    done
     if iw dev "$IF" info 2>/dev/null | grep -q 'ssid '; then
         started=1
-        echo "热点已启动（hostapd）"
+        echo "热点已启动（hostapd，等待 $((i/2)) 秒）"
+    else
+        echo "hostapd 20 秒内没起来，日志末尾：" >&2
+        tail -5 "$HPLOG" >&2 || true
     fi
 fi
 
@@ -48,7 +67,7 @@ if [ "$started" -eq 0 ]; then
     echo "hostapd 没起来，退回 wpa_supplicant（性能会差一些）" >&2
     pkill -F /run/hostapd-wlan.pid 2>/dev/null || true
     if [ -f "$FALLBACK" ]; then
-        wpa_supplicant -B -Dnl80211 -i"$IF" -c "$FALLBACK" 2>/dev/null || true
+        wpa_supplicant -B -P /run/wpa_supplicant-wlan.pid -Dnl80211 -i"$IF" -c "$FALLBACK" 2>/dev/null || true
         sleep 2
     fi
 fi
