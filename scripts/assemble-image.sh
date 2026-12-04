@@ -183,7 +183,7 @@ Windows 不会自动给 RNDIS 装驱动，设备管理器里会看到一个带�
      wifi-mode ap            # 想开回来
 
 注意：热点是 hostapd 直接起的，不归 NetworkManager 管。
-      `nmcli con down WIFI` 这类写法在本镜像里**无效**——那是参照固件
+      \`nmcli con down WIFI\` 这类写法在本镜像里**无效**——那是参照固件
       （热点是一个 NM 连接）的做法，别照抄。
 
 预装软件：DPanel Lite（中文 Docker 面板）
@@ -234,7 +234,7 @@ Windows 不会自动给 RNDIS 装驱动，设备管理器里会看到一个带�
 
 预装软件：Docker
 ------------------------------------------------
-Debian 官方 `docker.io` + `docker-compose`（v2），开机自启。
+Debian 官方 \`docker.io\` + \`docker-compose\`（v2），开机自启。
 
   docker --version
   docker compose version
