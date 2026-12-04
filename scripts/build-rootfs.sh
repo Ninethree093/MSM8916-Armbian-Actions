@@ -379,11 +379,7 @@ echo "  ✓ 四个自写 Cockpit 页就位（ports / docker / temp / wol）"
 # 使用说明：MOTD 已经清空，全部内容靠这两个东西
 [ -f "$OUT/usr/share/doc/msm8916/使用说明.md" ] || { echo "::error::缺少使用说明文档"; exit 1; }
 [ -x "$OUT/usr/local/bin/msm8916-help" ] || { echo "::error::msm8916-help 缺失或不可执行"; exit 1; }
-# MOTD 必须是空的：内容已经搬到文档里，登录时不该再刷一屏
-if [ -s "$OUT/etc/motd" ]; then
-    echo "::error::/etc/motd 不是空的（内容应该只在 msm8916-help 里）"; exit 1
-fi
-echo "  ✓ 使用说明就位，MOTD 已清空"
+echo "  ✓ 使用说明就位（MOTD 在 chroot 阶段清空，随后会断言）"
 
 # overlay 完整性自检（两道，都是踩过坑才加的）：
 #  1) 不能有 CR。带 CR 的脚本会出现「反斜杠续行后跟 CR」→ `||` 跑到行首 → 语法错误；
@@ -757,6 +753,16 @@ sudo cp /tmp/setup-chroot.sh "$OUT/tmp/setup-chroot.sh"
 sudo chroot "$OUT" /bin/bash -c \
   "BOARD='$BOARD' KREL='$KREL' DISTRO='$DISTRO' SUITE='$SUITE' MIRROR='$MIRROR' bash /tmp/setup-chroot.sh"
 sudo rm -f "$OUT/tmp/setup-chroot.sh"
+
+# MOTD 必须是空的：内容已经搬到 /usr/share/doc/msm8916/使用说明.md。
+# 注意断言要放在 chroot 之后 —— base-files 自带一版 /etc/motd，
+# 在 overlay 刚铺完时检查一定会失败（#22 就是这么红的）。
+if sudo test -s "$OUT/etc/motd"; then
+    echo "::error::/etc/motd 不是空的（$(sudo wc -c < "$OUT/etc/motd") 字节，内容应该只在 msm8916-help 里）"
+    sudo head -3 "$OUT/etc/motd"
+    exit 1
+fi
+echo "  ✓ MOTD 已清空"
 
 # initramfs 不是可选项：root=UUID= 这种写法内核不认
 # （block/early-lookup.c 的 name_to_dev_t 只处理 /dev/、PARTUUID=、PARTLABEL=），
