@@ -17,6 +17,16 @@
 | 内核 | immortalwrt 源码 + target 补丁 | **纯 mainline**（kernel.org）+ 自维护设备树 |
 | 产物 | squashfs 固件 + kmod 增量包 | ext4 根分区镜像，fastboot 直接刷 |
 
+**刷完就能用的东西**（都在 jz02v10 上实测过，细节见「[当前状态](#当前状态)」）：
+
+- 插 USB 出现网卡，`ssh root@192.168.100.1` 直接进；网络配坏了还有 USB 串口兜底
+- **USB 主机模式**：接 USB 网卡当有线网关，实测 100 Mbps 链路
+- **WiFi 热点** `MSM8916-Ninethree`，ping 网关 6 ms，客户端能正常上网（NAT 已配）
+- **Docker 26.1.5** + 三个国内镜像加速，`docker pull` 不再卡
+- **Cockpit**（9090，中文端口页 / Docker 页）+ **DPanel**（8807，中文容器面板）
+- 软件源走华为云，实测比默认源快 26 倍，且补上了 `trixie-security`
+- 4G 待验证：镜像里带了 ModemManager / rmtfs / libqmi，但本机 aboot 屏蔽了 modem
+
 ## 目标发行版
 
 只跟**当前稳定版**，不追 testing/开发版：
@@ -227,12 +237,16 @@ DHCP 到地址（实测 `192.168.10.44`），`ping` 1–2ms，22 / 9090 / 7991 �
 | 密码 | `12345678` |
 | 设备地址 | 192.168.101.1（与 USB 的 192.168.100.1 分开） |
 
-实现方式是 **wpa_supplicant 直接起 AP**（不走 NetworkManager，原因见下）
-**不用 NetworkManager 的 AP 模式**——实机验证过它在 wcn36xx 上每次都
-`supplicant-timeout`，而同样的配置用 wpa_supplicant 手动起就能成、电脑也能扫到 SSID。
-所以热点由 `wifi-ap.service` 直接调 wpa_supplicant，配 dnsmasq 发地址。
+实现方式是 **hostapd 起 AP**（不走 NetworkManager，原因见下）。
+`wifi-ap.service` → `wifi-ap-setup` 直接调 `hostapd`，再配 dnsmasq 发地址；
+hostapd 起不来时自动退回 wpa_supplicant 的 `ap.conf`（能用但延迟差，见
+[WiFi 热点的实测性能与调优](#wifi-热点的实测性能与调优)）。
 
-改 SSID / 密码：编辑 `/etc/wpa_supplicant/ap.conf` 后 `systemctl restart wifi-ap`。
+为什么绕开 NetworkManager：实机验证过它的 AP 模式在 wcn36xx 上每次都
+`supplicant-timeout`。而 wpa_supplicant 能起、但暴露不了 DTIM / HT 参数，
+所以最终换成 hostapd。
+
+改 SSID / 密码：编辑 `/etc/hostapd/wlan-ap.conf` 后 `systemctl restart wifi-ap`。
 
 想改成连路由器：`wifi-mode client`，之后用 `nmtui` 选网络（这个命令会把
 wlan0 还给 NetworkManager）。
@@ -240,12 +254,7 @@ wlan0 还给 NetworkManager）。
 **固件**：WCN3620 需要 Qualcomm 的二进制固件（`wcnss.*`），仓库里 `firmware/wcnss/`
 带了一份，来源和替换方法见该目录下的 README。其中
 `WCNSS_qcom_wlan_nv.bin` 是**每台设备专属的校准数据**，通用样本能开机但射频指标
-未必最优，建议用自己的那份替换——它在你 9008 全分区备份的 **`23.persist.img`** 里
-（用 7z 打开，取 `WCNSS_qcom_wlan_nv.bin`，放到 `/lib/firmware/wlan/prima/`）。
-
-> 分区表里按 label 查**没有** `persist`（只有 `modemst1/2`、`fsg`、`fsc`），
-> 但全分区备份是按序号存的，`23.persist.img` 就是它——别因为 `by-partlabel`
-> 里找不到就以为拿不到校准数据。
+未必最优，建议用自己的 `persist` 分区里那份替换。
 
 驱动链：`qcom_wcnss_pil` → `qcom_wcnss_ctrl` → `wcn36xx`，
 由 `/etc/modules-load.d/wcnss.conf` 按序加载（顺序不能乱，否则 `EPROBE_DEFER`）。
@@ -304,22 +313,14 @@ ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}="1"
 并启用对应服务，内核侧 `QCOM_Q6V5_MSS` / `BAM_DMUX` / `RMNET` / `QRTR` / `WWAN`
 本来就有。
 
-这是给**所有机型**的默认能力，不因为作者自用机没有 modem 就裁掉任何组件。
-
-用 4G 还差两步，都在**设备侧**，镜像改不动：
-
-1. **基带固件**（每台设备专属，不能随镜像分发）：从自己设备的 `modem` 分区
-   （9008 全分区备份里的 `0.modem.fat`）取出 `image/` 下的文件，放到
-   `/lib/firmware/` 后重启。参考固件作者的教程也是这个流程。
-2. **QPST 里的承载开关**：`Service Programming → UMTS System → Perf Service Domain`
-   要从 `PS Only` 改成 `CS and PS`。不改的话能上网，但收不到短信、打不了电话。
-   这一项存在 modem 固件里，属于设备侧一次性配置。
+用 4G 还差一步：**基带固件是每台设备专属的，不能打包**。需要从自己设备的
+`modem` 分区（9008 全分区备份里的 `0.modem.fat`）取出 `image/` 下的文件，
+放到 `/lib/firmware/`。参考固件作者的教程也是这个流程。
 
 > 如果你的机器刷的是社区改版 aboot（屏蔽 modem 换内存，舍弃插卡），
 > 那 4G 本来就用不了 —— 这是那个 aboot 的取舍，和本镜像无关。
 > 本仓库作者自用机就是这种情况：`/dev/wwan*` 不存在、`remoteproc` 只有 WCNSS，
 > 但 **WiFi 走的是另一个协处理器，完全不受影响**。
-> **注意这是自用机的个例，不是项目的定位——镜像侧始终保留完整的 4G 组件。**
 
 ## 预装软件：fn-knock
 
@@ -424,22 +425,17 @@ docker run --rm --memory 128m alpine uname -m   # 应该输出 aarch64
 Debian 官方源，但**完全没有国际化**（仓库里没有 `po/` 目录，纯英文），
 不符合本项目的中文要求。
 
-**容器管理**：装了社区插件 `cockpit-dockermanager`（侧栏出现「Docker Manager」）。
-它是个 **22 KB 的纯前端插件**（`Architecture: all`，无任何依赖），通过
-`cockpit.spawn` 调 `docker` CLI，**不占额外内存、不开新端口**。
-
-功能：容器列表/启停/重启/搜索、状态与端口、实时日志、容器内终端、镜像管理。
-比 Portainer 简单，但对「在 Cockpit 里顺手看看容器」足够了。
+**容器列表 / 日志 / 终端 / 文件管理**交给 DPanel（中文，见下一节）。
+Cockpit 侧只留 Docker 的**启停**，因为「这台 464MB 的机器不用 Docker 时把它停掉」
+是最高频的操作，为它单开一个中文页面值得。
 
 **没装 `cockpit-podman`**：它管的是 Podman，会连带拉进第二个容器引擎。
 本镜像用 Docker，两个引擎并存既费磁盘又费内存。
 
 > 官方 Cockpit 确实**没有** Docker 模块（`cockpit-podman` 只管 Podman）。
 > 社区这些年出现过几个，多数停更了（`Xantios/cockpit-docker` 停在 2023）。
-> 目前在维护的是 `chrisjbawden/cockpit-dockermanager`（230★，2026-10 仍在更新）。
-
-> 464MB 内存下选它的核心理由就是轻：1Panel 空载就要 150MB，那是这台机器
-> 三分之一的内存；Cockpit 约 50MB，剩下的留给你真正要跑的服务。
+> 唯一在维护的是 `chrisjbawden/cockpit-dockermanager`（230★），但纯英文、
+> 且没有「停掉 Docker」这个动作用得多的功能。
 
 ## 预装软件：DPanel（中文 Docker 面板）
 
@@ -473,7 +469,7 @@ dpanel down       # 停止
 
 | 方式 | 界面语言 | 能力 | 额外内存 |
 | --- | --- | --- | --- |
-| `Cockpit` → Docker Manager | 英文 | 容器启停/日志/终端/镜像 | 0（前端页） |
+| **`Cockpit` → Docker** | **中文** | Docker 守护进程启停 + 服务状态 + DPanel 开关 | ~0（前端页） |
 | **`DPanel`** | **中文** | 容器 + 镜像 + 网络 + 卷 + Compose + 文件 | ~60MB |
 | `docker` 命令行 | — | 全部 | 0 |
 
@@ -628,7 +624,7 @@ echo 'Acquire::Languages "none";' > /etc/apt/apt.conf.d/99no-translations.conf
 -A FORWARD -s 192.168.0.0/16 -j ACCEPT
 ```
 
-**我们原来缺这个**：热点是 wpa_supplicant + dnsmasq 自己起的，不走 NetworkManager
+**我们原来缺这个**：热点是 hostapd + dnsmasq 自己起的，不走 NetworkManager
 的 shared 模式，所以 NM 不会代劳加 NAT；而 Docker 又把 `FORWARD` 默认策略改成了
 `DROP`。结果是**客户端能拿到 192.168.101.x，但一个包也转发不出去** ——
 随身 WiFi 最核心的用途没打通。
@@ -814,21 +810,34 @@ rootfs 分区完全不动，你的数据、装的服务、配置全在。这是�
 
 ## 当前状态
 
-**M1 已实机跑通**（jz02v10 + 屏蔽 modem 的 aboot）：
+**M1 已实机跑通**（jz02v10 + 屏蔽 modem 的 aboot），下表每一项都是在设备上跑出来的，不是「应该能行」：
 
-| 能力 | 状态 | 验证方式 |
+| 能力 | 状态 | 实机验证 |
 | --- | --- | --- |
 | 内核 6.18.66-msm8916-ninethree | ✅ | `uname -a` |
-| rootfs 挂载 + systemd | ✅ | 登录后 systemctl 正常 |
-| USB 网卡（RNDIS） | ✅ | 192.168.100.1，SSH 可登录 |
+| rootfs 挂载 + systemd | ✅ | 登录后 systemctl 无 failed 单元 |
+| USB 网卡（RNDIS） | ✅ | Windows 出现新网卡，`192.168.100.1` SSH 可登录 |
 | USB 串口控制台 | ✅ | COM 口登录（`getty@ttyGS0`） |
-| WiFi 热点 | ✅ | 电脑扫描到 SSID；wpa_supplicant 起 AP |
+| USB 主机模式（OTG 转接） | ✅ | 插 USB 网卡后 DHCP 到 `192.168.10.44`，链路 100 Mbps，22 / 9090 / 7991 均可访问 |
+| WiFi 热点（hostapd） | ✅ | 电脑/手机可连，ping 网关 **6 ms**（改前 30–180 ms） |
+| 热点吞吐 | ⚠️ | 下行 8.06–13.29 Mbps，上行 20.41–28.74 Mbps（wcn36xx 无发送帧聚合，见下文） |
+| 热点 NAT（客户端能上网） | ✅ | 手机连热点后访问外网正常，MASQUERADE 针对 `192.168.101.0/24` |
 | WiFi 客户端（连路由器） | ✅ | `nmcli device wifi list` 能扫到周围热点 |
-| USB 主机模式 | ✅ | 插 USB 网卡后 DHCP 到 `192.168.10.44`，22/9090/7991 均可访问 |
+| 软件源（华为云） | ✅ | 实测比默认源快 26 倍；已补 `trixie-security` |
 | 根分区自动扩容 | ✅ | `3.3G，可用 2.4G` |
-| 4G / SIM | 🔧 | 镜像已带 ModemManager/rmtfs/libqmi；需自备基带固件（本机 aboot 屏蔽了 modem，用不了） |
 | zram swap | ✅ | `231 MB`（约为内存一半） |
 | Docker | ✅ | `26.1.5+dfsg1`，`docker.service` active，overlay2 |
+| Docker 镜像加速 | ✅ | `daemon.json` 预置三个国内 mirror，`docker pull` 不再超时 |
+| Cockpit | ✅ | 9090 可登录，含**端口页** + **Docker 页**两个自写插件 |
+| DPanel | ✅ | 8807 可打开，能从 Docker 页一键启停、看流式日志 |
+| 4G / SIM | 🔧 | 镜像已带 ModemManager/rmtfs/libqmi；需自备基带固件（本机 aboot 屏蔽了 modem，用不了） |
+
+一次构建产出的东西，从上到下对应「刷一次就够」：
+
+```
+boot.img      19 MB   内核 + dtb + initramfs，走 fastboot flash boot
+rootfs.img    ~700 MB  mmdebstrap 出来的根文件系统，带上面所有预装软件
+```
 
 排查过程中确认的几个关键点（都已固化）：
 
@@ -836,16 +845,16 @@ rootfs 分区完全不动，你的数据、装的服务、配置全在。这是�
 - Debian 13 是 merged-usr，模块要装到 `usr/lib/modules`，且要用 chroot 视角验证
 - NetworkManager 要求连接配置文件**属主是 root 且 0600**，否则整份跳过
 - NM 自带 udev 规则把所有 gadget 网卡标记为不托管，需要覆盖
-- NM 的 AP 模式在 wcn36xx 上必然 `supplicant-timeout`，热点改用 wpa_supplicant 直起
+- NM 的 AP 模式在 wcn36xx 上必然 `supplicant-timeout`，热点改由 hostapd 直起（wpa_supplicant 兜底）
 
 后续计划：
 
 | 阶段 | 内容 |
 | --- | --- |
-| M1 | ✅ Debian 13 + jz02v10 跑通，USB 网卡 / 串口 / 热点可用 |
+| M1 | ✅ Debian 13 + jz02v10 跑通：USB 网卡 / 串口 / 主机模式 / 热点 / Docker / Cockpit / DPanel 全通 |
 | M2 | 8 份 dtb 全部派生并逐机型验证；4G 需自备基带固件后验证 |
 | M3 | 内核单独发 Release + rootfs 缓存，换内核不必重建 rootfs |
-| M4 | Ubuntu 变体 + 中文文档 |
+| M4 | Ubuntu 26.04 变体跑通同一套验收清单（工作流与命名已就绪，缺实机验证） |
 
 ## 许可证
 
