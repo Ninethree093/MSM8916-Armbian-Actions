@@ -543,6 +543,13 @@ getent group srv >/dev/null || groupadd -r srv
 mkdir -p /srv/files /srv/downloads /srv/typecho
 mkdir -p /var/lib/qbittorrent /var/lib/filebrowser /var/lib/aria2
 mkdir -p /var/lib/syncthing
+# aria2 的 input-file 指向 session 文件：文件不存在时它直接
+# "Failed to open the file /var/lib/aria2/session" 退出（status=1），
+# 表现为 6800 永远不监听。空文件即可，save-session 之后会自己写。
+touch /var/lib/aria2/session
+chmod 644 /var/lib/aria2/session
+# filebrowser Quantum 的 SQLite 落在工作目录，缓存也放这儿
+mkdir -p /var/lib/filebrowser/.cache
 chown -R qbt:qbt /var/lib/qbittorrent
 chown -R fb:fb /var/lib/filebrowser
 chown -R srv:srv /var/lib/syncthing
