@@ -774,4 +774,6 @@ sudo rm -rf "$OUT/var/cache/apt/archives/"*.deb "$OUT/tmp/"* "$OUT/var/lib/apt/l
 sudo truncate -s 0 "$OUT/etc/machine-id"
 
 log "rootfs 就绪"
-sudo du -sh "$OUT" || true
+# 2>/dev/null：chroot 里可能还有残留进程在改 /proc，du 会刷一堆
+# "cannot access .../fd/4" 的噪音（不影响结果，只是难看）
+sudo du -sh "$OUT" 2>/dev/null || true
