@@ -91,6 +91,30 @@ python3 "$REPO/scripts/preflight-packages.py" "$MIRROR" "$SUITE" arm64 \
   $(echo "$PKGS" | tr ',' ' ')
 echo "  ✓ 包名全部存在"
 
+# 可执行位预检（放在 bootstrap 之前，几秒钟就能失败）。
+# overlay 是用 `cp -a` 搬进 rootfs 的，权限原样跟随仓库；仓库里丢了 +x，
+# systemd 的 ExecStart 就会 203/EXEC 失败 —— 而构建本身全绿。
+# #11 实机就是这么坏的：红灯、USB 完全不枚举、连热点 SSID 都扫不到，
+# 因为 usb-mode / usb-gadget-setup / wifi-ap-setup 全成了 0644。
+# 元凶是用 GitHub API 建 tree 时把 mode 统一写成了 100644。
+log "预检 overlay 脚本的可执行位"
+miss_x=0
+for f in \
+  scripts/overlay/common/usr/local/bin/usb-mode \
+  scripts/overlay/common/usr/local/bin/wifi-mode \
+  scripts/overlay/common/usr/local/bin/dpanel \
+  scripts/overlay/common/usr/local/sbin/usb-gadget-setup \
+  scripts/overlay/common/usr/local/sbin/wifi-ap-setup \
+  scripts/overlay/common/usr/local/sbin/hotspot-nat \
+  scripts/overlay/common/usr/local/sbin/resize-rootfs; do
+    if [ ! -x "$REPO/$f" ]; then
+        echo "::error::$f 在仓库里没有可执行位（应为 100755）"
+        miss_x=$((miss_x+1))
+    fi
+done
+[ "$miss_x" -eq 0 ] || { echo "::error::修法：git update-index --chmod=+x <文件> 后重新推送"; exit 1; }
+echo "  ✓ 7 个 overlay 脚本都有 +x"
+
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
 case "$DISTRO" in
@@ -197,6 +221,18 @@ for d in "$REPO/scripts/overlay/common" "$REPO/scripts/overlay/distro/$SUITE" "$
     sudo cp -a "$d/." "$OUT/"
   fi
 done
+
+# ---- 4.2 可执行位兜底 ----
+# 上面预检过仓库的权限，这里再无条件设一遍：即使仓库因为某种原因（API 推送、
+# Windows 上解压、core.filemode=false）丢了位，镜像里的脚本也必须是可执行的。
+sudo chmod 755 "$OUT"/usr/local/bin/* "$OUT"/usr/local/sbin/* 2>/dev/null || true
+exec_bad=0
+for f in $(find "$OUT/usr/local/bin" "$OUT/usr/local/sbin" -type f 2>/dev/null); do
+    head -1 "$f" 2>/dev/null | grep -q '^#!' || continue
+    [ -x "$f" ] || { echo "::error::$f 没有可执行位（systemd 会 203/EXEC）"; exec_bad=$((exec_bad+1)); }
+done
+[ "$exec_bad" -eq 0 ] || exit 1
+echo "  ✓ /usr/local/{bin,sbin} 脚本均可执行"
 
 # ---- 4.5 自写 Cockpit 插件存在性（必须在 overlay 之后）----
 # 这两页是 overlay 里的静态文件，不是 apt 包。少一个文件 → Cockpit 侧栏点进去
