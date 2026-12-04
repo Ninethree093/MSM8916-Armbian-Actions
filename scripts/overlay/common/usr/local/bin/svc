@@ -51,7 +51,9 @@ port_of()      { row "$1" | cut -d'|' -f3; }
 desc_of()      { row "$1" | cut -d'|' -f4; }
 access_of()    { row "$1" | cut -d'|' -f5; }
 
-ip() {
+local_ip() {
+    # 注意函数名不能叫 ip —— 函数体里要调真正的 ip 命令，
+    # 同名会无限递归（dash 下直接段错误，脚本静默退出）。
     # 优先默认路由那块网卡，主机模式下是 USB 网卡，设备模式下是 usb0
     dev=$(ip route show default 2>/dev/null | awk '/default/{print $5; exit}')
     if [ -n "${dev:-}" ]; then
@@ -62,7 +64,7 @@ ip() {
 }
 
 cmd_list() {
-    A=$(ip); A=${A:-<设备IP>}
+    A=$(local_ip); A=${A:-<设备IP>}
     printf '%-12s %-10s %-6s %s\n' 服务 状态 端口 说明
     printf '%-12s %-10s %-6s %s\n' ------------ ---------- ------ ----------------------------------
     echo "$TABLE" | while IFS='|' read -r n u p d a; do
@@ -79,7 +81,7 @@ cmd_list() {
 cmd_open() {
     n=$(resolve "$1")
     [ -n "$(row "$n")" ] || { echo "没有这个服务：$1（svc list 看全部）" >&2; exit 1; }
-    A=$(ip); A=${A:-<设备IP>}
+    A=$(local_ip); A=${A:-<设备IP>}
     echo "$(desc_of "$n")"
     echo "  $(access_of "$n" | sed "s/<设备IP>/$A/g")"
     case "$n" in

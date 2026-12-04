@@ -395,6 +395,25 @@ done
 [ "$sh_bad" -eq 0 ] || exit 1
 echo "  ✓ 无 CR，脚本语法正常"
 
+# 函数名不能和系统命令重名。
+# #17 栽在这上面：`svc` 里写了 `ip() { ... ip route ... }`，函数体里那句
+# `ip route` 调用的是函数自己 → 命令替换又 fork 一层 → 无限递归 + 疯狂 fork，
+# 在 464MB 的机器上直接把设备搞到 fork 不出来（sshd 连 banner 都发不出来，
+# 只能拔电）。`sh -n` 查不出这种问题，只能按名字比对。
+log "校验脚本函数名"
+fn_bad=0
+for f in $(find "$OUT/usr/local/bin" "$OUT/usr/local/sbin" -type f 2>/dev/null); do
+    head -1 "$f" 2>/dev/null | grep -q '^#!.*sh' || continue
+    for fn in $(grep -oE '^[A-Za-z_][A-Za-z0-9_]*\(\)' "$f" 2>/dev/null | tr -d '()' | sort -u); do
+        if command -v "$fn" >/dev/null 2>&1; then
+            echo "::error::$(basename "$f") 里的函数 $fn() 与系统命令同名（函数体调用该命令会无限递归）"
+            fn_bad=$((fn_bad+1))
+        fi
+    done
+done
+[ "$fn_bad" -eq 0 ] || exit 1
+echo "  ✓ 函数名无冲突"
+
 # systemd 单元自检：每个 .service / .conf 的第一个有效行必须是 [Section]。
 # 少了段头，systemd 会静默忽略整段指令 —— 而 DropInPaths 照样列出文件、
 # systemctl cat 也照样打印原文，看上去完全正常（#1 的 rmtfs drop-in 就这么
