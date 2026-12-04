@@ -99,7 +99,8 @@ case "${1:-status}" in
         ;;
     status)
         if nft list table inet "$TABLE" >/dev/null 2>&1; then
-            echo "状态：已启用（开机自启：$(systemctl is-enabled "$UNIT" 2>/dev/null || echo no)）"
+            if systemctl is-enabled -q "$UNIT" 2>/dev/null; then boot="是"; else boot="否"; fi
+            echo "状态：已启用（开机自启：$boot）"
         else
             echo "状态：未启用（系统当前没有任何 INPUT 过滤，只有 NAT/FORWARD 规则）"
         fi

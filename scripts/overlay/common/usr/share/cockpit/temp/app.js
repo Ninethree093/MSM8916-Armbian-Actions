@@ -59,7 +59,8 @@
       if (c > max) max = c;
 
       var title = FRIENDLY[name] || name;
-      var sub = (label && label !== "temp") ? label : "";
+      // 内核没给 label 时 sysfs 里就是 temp1 / temp2，这种当没有
+      var sub = (label && !/^temp\d*$/.test(label)) ? label : "";
       var pct = Math.max(0, Math.min(100, Math.round((c - 30) / 60 * 100)));  // 30–90°C 映射到 0–100%
 
       html += '<div class="card ' + level(c) + '">' +
