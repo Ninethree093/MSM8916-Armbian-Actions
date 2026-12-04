@@ -1,10 +1,20 @@
-# FileBrowser（中文文件管理，8081）
+# FileBrowser Quantum —— 中文文件管理面板（8081）
 #
-# 注意：原来的 filebrowser/filebrowser 仓库 2026-07 已归档，这里用的是活跃分支
-# gtsteffaniak/filebrowser（FileBrowser Quantum），Apache-2.0，自带 zh-cn/zh-tw。
+# 原 filebrowser/filebrowser 仓库 2026-07 已归档，这里用活跃分支
+# gtsteffaniak/filebrowser（Quantum），Apache-2.0，自带 zh-cn/zh-tw。
+#
+# 注意：Quantum 的命令行**和老的 filebrowser 完全不同** —— 没有 -p/-a/-d/-r，
+# 只有 `-c config.yaml`，端口、目录、数据库全在配置文件里（老参数直接
+# `error: unknown flag -p`，服务只会反复 auto-restart）。配置见
+# /etc/filebrowser/config.yaml。
+#
+# SQLite 数据库落在 WorkingDirectory 下的 filebrowser.sqlite。
+# 首次启动随机生成 admin 密码，打在日志里：
+#   journalctl -u filebrowser | grep "initial admin password"
+#
 # 没有 [Install]：默认不自启，`svc up filebrowser` 开。
 [Unit]
-Description=FileBrowser (web file manager on 8081)
+Description=FileBrowser Quantum (web file manager on 8081)
 Documentation=https://github.com/gtsteffaniak/filebrowser
 After=network.target
 
@@ -12,6 +22,9 @@ After=network.target
 Type=simple
 User=fb
 Group=fb
-ExecStart=/opt/filebrowser/filebrowser -p 8081 -a 0.0.0.0 -d /var/lib/filebrowser/filebrowser.db -r /srv/files
+WorkingDirectory=/var/lib/filebrowser
+ExecStart=/opt/filebrowser/filebrowser -c /etc/filebrowser/config.yaml
 Restart=on-failure
 RestartSec=3
+# 缩略图缓存默认落在 TMPDIR，别让它写 /tmp（tmpfs，占内存）
+Environment=TMPDIR=/var/lib/filebrowser/.cache

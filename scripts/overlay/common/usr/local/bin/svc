@@ -102,7 +102,7 @@ cmd_open() {
     case "$n" in
         aria2)      echo "  RPC 密钥在 /etc/aria2/aria2.conf 的 rpc-secret";;
         qbittorrent) echo "  首次登录：admin / 随机密码，见 svc logs qbittorrent | grep 'temporary password'";;
-        filebrowser) echo "  首次登录：admin / admin（记得改）";;
+        filebrowser) echo "  首次登录：admin / 随机密码，见 svc logs filebrowser 里的 'initial admin password'";;
         typecho)    echo "  首次打开是安装向导（数据库选 SQLite 最省事）";;
         simadmin)   echo "  首次打开设置管理员密码（无默认密码，8 位以上）";;
         mihomo)     echo "  面板首次打开：后端地址 http://<设备IP>:9090，密码在 /etc/mihomo/config.yaml 的 secret";;
@@ -127,8 +127,12 @@ case "${1:-list}" in
                   fi
                   systemctl start "$u" && echo "$n 已启动（$(port_of "$n")）" && cmd_open "$n" ;;
     down|stop)    n=$(need "${2:-}"); u=$(unit_of "$n")
+                  # typecho 的单元是 nginx，而 nginx 还托管着 AriaNg(6801)。
+                  # 停 nginx 会把 AriaNg 一起弄挂，所以这里只停 php-fpm。
                   if [ "$n" = "typecho" ]; then
-                      systemctl stop php8.4-fpm.service || true
+                      systemctl stop php8.4-fpm.service 2>/dev/null || true
+                      echo "typecho 已停止（nginx 保持运行，AriaNg 不受影响）"
+                      exit 0
                   fi
                   systemctl stop "$u" && echo "$n 已停止" ;;
     restart)      n=$(need "${2:-}"); u=$(unit_of "$n")

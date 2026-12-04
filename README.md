@@ -495,7 +495,7 @@ svc logs mihomo       # 跟日志
 | AriaNg + aria2 | `:6801` | AriaNg 中文界面，RPC 在 6800，密钥在 `/etc/aria2/aria2.conf` |
 | qBittorrent | `:8082` | 中文 WebUI，首次密码在日志里 |
 | Syncthing | `:8384` | 中文，同步目录 `/var/lib/syncthing` |
-| FileBrowser | `:8081` | 中文文件管理，`admin` / `admin` |
+| FileBrowser Quantum | `:8081` | 中文文件管理，`admin` + 首启随机密码（`journalctl -u filebrowser | grep "initial admin password"`） |
 | dufs | `:5050` | 极简文件服务 + WebDAV，`admin` / 12345678 |
 | Typecho | `:8083` | 中文博客，首次打开是安装向导（选 SQLite） |
 | Cloudflare Tunnel | — | token 写进 `/etc/cloudflared/tunnel.env` |

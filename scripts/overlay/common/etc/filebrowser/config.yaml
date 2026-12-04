@@ -1,0 +1,29 @@
+# FileBrowser Quantum 配置
+#
+# Quantum 和老 filebrowser 的差别就在这：端口 / 目录 / 认证全走配置，
+# 命令行只有 `-c`。改完 `svc restart filebrowser`。
+#
+# 别写 `server.database` —— 那是老 bolt 数据库的字段，写了会直接
+# "old database path is set in the config, please migrate your database to SQLite"
+# 然后退出。SQLite 文件固定落在工作目录（/var/lib/filebrowser/filebrowser.sqlite）。
+
+http:
+  port: 8081
+  # 反代到子路径时才改，例如 /files
+  baseURL: "/"
+
+server:
+  # 缩略图/预览缓存，别放 /tmp（tmpfs 吃内存）
+  cacheDir: /var/lib/filebrowser/.cache
+  sources:
+    - path: "/srv/files"
+      name: "文件"
+
+auth:
+  methods:
+    password:
+      enabled: true
+      minLength: 8
+      signup: false
+      # 想固定密码就取消注释（不写则首启随机生成，打印在日志里）
+      # adminPassword: "你自己定一个"
