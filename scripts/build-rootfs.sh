@@ -88,7 +88,7 @@ PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbuti
 #   aria2            下载引擎（配 AriaNg）11MB
 #   qbittorrent-nox  BT（中文 WebUI）    41MB
 #   syncthing        文件同步（中文）    14MB
-#   nginx + php-fpm  Typecho 的运行时（也是 AriaNg / metacubexd 的静态服务器）
+#   nginx + php-fpm  Typecho 的运行时（也是 AriaNg 的静态服务器）
 # 这些包都不大，但服务默认不启动 —— 464MB 内存全开必爆，用 svc 按需开。
 PKGS="$PKGS,samba,samba-common-bin,aria2,qbittorrent-nox,syncthing,nginx,php-fpm,php-sqlite3,php-mbstring,php-curl,php-xml,php-gd,unzip"
 # nftables 只给可选的 fw 防火墙用（默认关闭）；etherwake 是网络唤醒的发包工具
@@ -283,16 +283,19 @@ else
     aria_src=$(dirname "$(find "$svc_tmp/ariang" -maxdepth 2 -name index.html | head -1)")
 fi
 sudo cp -a "$aria_src/." "$OUT/opt/ariang/"
-# metacubexd 静态页
-sudo mkdir -p "$OUT/opt/metacubexd"
+# metacubexd 静态页 —— 必须放在 mihomo 的「家目录」里。
+# mihomo 校验 external-ui 必须是 -d 目录的子路径（或 SAFE_PATHS），
+# 放 /opt 会被 "path is not subpath of home directory" 直接拒掉（#17 实测）。
+# 服务用 `-d /etc/mihomo`，所以面板放 /etc/mihomo/ui，配置里写 external-ui: ui。
+sudo mkdir -p "$OUT/etc/mihomo/ui"
 mkdir -p "$svc_tmp/mcxd"
 tar xzf "$svc_tmp/metacubexd.tgz" -C "$svc_tmp/mcxd"
 if [ -d "$svc_tmp/mcxd/dist" ]; then
-    sudo cp -a "$svc_tmp/mcxd/dist/." "$OUT/opt/metacubexd/"
+    sudo cp -a "$svc_tmp/mcxd/dist/." "$OUT/etc/mihomo/ui/"
 else
-    sudo cp -a "$svc_tmp/mcxd/." "$OUT/opt/metacubexd/"
+    sudo cp -a "$svc_tmp/mcxd/." "$OUT/etc/mihomo/ui/"
 fi
-[ -f "$OUT/opt/metacubexd/index.html" ] || { echo "::error::metacubexd 静态页缺少 index.html"; exit 1; }
+[ -f "$OUT/etc/mihomo/ui/index.html" ] || { echo "::error::metacubexd 静态页缺少 index.html"; exit 1; }
 # Typecho 程序文件
 sudo mkdir -p "$OUT/srv/typecho"
 mkdir -p "$svc_tmp/typecho"

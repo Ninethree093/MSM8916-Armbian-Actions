@@ -509,6 +509,15 @@ aria2 11MB。**别同时开太多**，尤其 qBittorrent 跑大种子时。
 
 nginx 是唯一常开的（约 8MB）：它给 AriaNg（6801）、Typecho（8083）当静态服务器。
 metacubexd 现在由 mihomo 的 `external-ui` 自己托管，不再需要 nginx。
+
+mihomo 这两个坑是实测出来的，改了配置记得别再踩：
+
+- **`external-ui` 必须是 `-d` 目录（`/etc/mihomo`）的子路径**。写 `/opt/metacubexd`
+  会被拒：`path is not subpath of home directory or SAFE_PATHS`。所以面板文件在
+  `/etc/mihomo/ui`，配置里写 `external-ui: ui`。
+- **模板里不放 `GEOIP,CN,DIRECT` 规则**。GEOIP 要 `geoip.metadb`，mihomo 启动时
+  会去 GitHub 拉；设备自己还没代理时这一步必然超时，整个配置校验失败、服务起不来。
+  等节点填好、确认能连 GitHub 之后再把这行加回去。
 php-fpm 只在 `svc up typecho` 时拉起。
 
 ### 不在 `svc` 里的三条命令

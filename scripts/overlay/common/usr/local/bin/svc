@@ -63,13 +63,28 @@ local_ip() {
     fi
 }
 
+# typecho 的单元是 nginx（常开），光看它会永远显示"运行中"，
+# 真正的开关是 php-fpm，所以这两个都要 active 才算跑着。
+status_of() {
+    case "$1" in
+        typecho)
+            if systemctl is-active --quiet nginx.service 2>/dev/null &&
+               systemctl is-active --quiet php8.4-fpm.service 2>/dev/null; then
+                echo active
+            else
+                echo inactive
+            fi ;;
+        *) systemctl is-active "$2" 2>/dev/null || true ;;
+    esac
+}
+
 cmd_list() {
     A=$(local_ip); A=${A:-<设备IP>}
     printf '%-12s %-10s %-6s %s\n' 服务 状态 端口 说明
     printf '%-12s %-10s %-6s %s\n' ------------ ---------- ------ ----------------------------------
     echo "$TABLE" | while IFS='|' read -r n u p d a; do
         [ -n "$n" ] || continue
-        st=$(systemctl is-active "$u" 2>/dev/null || true)
+        st=$(status_of "$n" "$u")
         [ "$st" = "active" ] && st="运行中" || st="已停止"
         printf '%-12s %-10s %-6s %s\n' "$n" "$st" "$p" "$d"
     done

@@ -3,7 +3,7 @@
 # 端口一律用 mihomo（clash 生态）的默认值，方便直接套现成的订阅/面板配置：
 #   7890  混合代理端口（HTTP + SOCKS5）
 #   9090  控制接口 + 面板（default 就是 9090；Cockpit 已让到 90，不再撞车）
-#   9090/ui  metacubexd 中文面板（由 mihomo 自己的 external-ui 托管）
+#   9090/ui  metacubexd 中文面板（mihomo 用 external-ui 自己托管）
 #
 mixed-port: 7890
 allow-lan: true
@@ -17,7 +17,9 @@ ipv6: false
 # 只在本机用的话改成 127.0.0.1:9090 更安全。
 external-controller: 0.0.0.0:9090
 secret: msm8916-mihomo
-external-ui: /opt/metacubexd
+# 必须是 -d 目录（/etc/mihomo）的子路径，写绝对路径 /opt/... 会被拒绝。
+# 面板文件就在 /etc/mihomo/ui。
+external-ui: ui
 
 # TUN：手机/电脑把网关指到本机就能全局代理（也可只给本机用）
 tun:
@@ -46,5 +48,8 @@ proxy-groups:
     proxies:
       - DIRECT
 rules:
-  - GEOIP,CN,DIRECT
+  # 模板故意不写 GEOIP 规则：GEOIP 需要 geoip.metadb，mihomo 启动时会去
+  # GitHub 拉，设备自己还没代理时这步直接超时、整个配置校验失败（#17 实测）。
+  # 填好节点、确认能连 GitHub 之后，想分流再加回来：
+  #   - GEOIP,CN,DIRECT
   - MATCH,PROXY
