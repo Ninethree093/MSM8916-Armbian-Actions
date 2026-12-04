@@ -1,0 +1,15 @@
+# frpc 配置模板（v0.52+ 的 TOML 格式，0.72 通用）
+# 改完 `svc restart frpc`
+
+serverAddr = "你的服务端地址"
+serverPort = 7000
+auth.method = "token"
+auth.token = "换成服务端的 token"
+
+# 示例：把设备的 Cockpit 暴露出去。需要几个就复制几段 [[proxies]]
+[[proxies]]
+name = "cockpit"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 9090
+remotePort = 19090

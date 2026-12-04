@@ -1,0 +1,122 @@
+#!/bin/sh
+# svc —— 一体化服务的开/关入口
+#
+# 为什么需要它：镜像里预装了十几个服务，但 464 MB 内存全开必爆。
+# 所以约定是「装好、默认不启动、要用再开」，而不是装完就 systemd 自动拉起。
+# 每个服务都是独立的 systemd 单元，`svc` 只是把名字、端口、说明整理成一张表。
+#
+#   svc list              列出全部服务（状态 + 端口 + 访问地址）
+#   svc up NAME           启动
+#   svc down NAME         停止
+#   svc restart NAME      重启
+#   svc status NAME       详细状态
+#   svc logs NAME         跟踪日志
+#   svc open NAME         只打印访问地址（带 token / 初始密码提示）
+#
+# NAME 支持简写：qb / qbit / qbittorrent 都指向同一个。
+set -eu
+
+# name|unit|port|说明|访问方式
+TABLE='
+samba|smbd.service|445|SMB/CIFS 文件共享|\\\\<设备IP>\\share
+dufs|dufs.service|5050|极简文件服务器（HTTP + WebDAV）|http://<设备IP>:5050
+aria2|aria2.service|6800|下载引擎（RPC）|http://<设备IP>:6801 （AriaNg 界面）
+qbittorrent|qbittorrent.service|8082|BT 下载（WebUI）|http://<设备IP>:8082
+syncthing|syncthing@srv.service|8384|多端文件同步|http://<设备IP>:8384
+filebrowser|filebrowser.service|8081|文件管理（中文）|http://<设备IP>:8081
+mihomo|mihomo.service|9092|代理内核（TUN）|http://<设备IP>:9092 （metacubexd 面板）
+cloudflared|cloudflared.service|-|Cloudflare 隧道（无面板）|cloudflared 日志里给公网域名
+frpc|frpc.service|-|内网穿透客户端（无面板）|看 frpc 日志
+typecho|nginx.service|8083|PHP 博客（中文）|http://<设备IP>:8083
+'
+
+ALIASES="qb:qbittorrent qbit:qbittorrent qbittorrent-nox:qbittorrent fb:filebrowser"
+
+resolve() {
+    n=$1
+    for a in $ALIASES; do
+        [ "${a%%:*}" = "$n" ] && { echo "${a##*:}"; return 0; }
+    done
+    echo "$n"
+}
+
+row() {
+    echo "$TABLE" | awk -F'|' -v n="$1" '$1==n'
+}
+
+unit_of()      { row "$1" | cut -d'|' -f2; }
+port_of()      { row "$1" | cut -d'|' -f3; }
+desc_of()      { row "$1" | cut -d'|' -f4; }
+access_of()    { row "$1" | cut -d'|' -f5; }
+
+ip() {
+    # 优先默认路由那块网卡，主机模式下是 USB 网卡，设备模式下是 usb0
+    dev=$(ip route show default 2>/dev/null | awk '/default/{print $5; exit}')
+    if [ -n "${dev:-}" ]; then
+        ip -4 addr show "$dev" 2>/dev/null | awk '/inet /{sub(/\/.*/,"",$2); print $2; exit}'
+    else
+        ip -4 addr show usb0 2>/dev/null | awk '/inet /{sub(/\/.*/,"",$2); print $2; exit}'
+    fi
+}
+
+cmd_list() {
+    A=$(ip); A=${A:-<设备IP>}
+    printf '%-12s %-10s %-6s %s\n' 服务 状态 端口 说明
+    printf '%-12s %-10s %-6s %s\n' ------------ ---------- ------ ----------------------------------
+    echo "$TABLE" | while IFS='|' read -r n u p d a; do
+        [ -n "$n" ] || continue
+        st=$(systemctl is-active "$u" 2>/dev/null || true)
+        [ "$st" = "active" ] && st="运行中" || st="已停止"
+        printf '%-12s %-10s %-6s %s\n' "$n" "$st" "$p" "$d"
+    done
+    echo
+    echo "开机自启的服务只有：ssh / NetworkManager / docker / cockpit / usb-gadget / wifi-ap / hotspot-nat"
+    echo "其余用 svc up <名字> 手动开，svc down 关。查看地址：svc open <名字>"
+}
+
+cmd_open() {
+    n=$(resolve "$1")
+    [ -n "$(row "$n")" ] || { echo "没有这个服务：$1（svc list 看全部）" >&2; exit 1; }
+    A=$(ip); A=${A:-<设备IP>}
+    echo "$(desc_of "$n")"
+    echo "  $(access_of "$n" | sed "s/<设备IP>/$A/g")"
+    case "$n" in
+        aria2)      echo "  RPC 密钥在 /etc/aria2/aria2.conf 的 rpc-secret";;
+        qbittorrent) echo "  首次登录：admin / 随机密码，见 svc logs qbittorrent | grep 'temporary password'";;
+        filebrowser) echo "  首次登录：admin / admin（记得改）";;
+        typecho)    echo "  首次打开是安装向导（数据库选 SQLite 最省事）";;
+    esac
+}
+
+need() {
+    [ $# -ge 1 ] || { echo "用法: svc <list|up|down|restart|status|logs|open> [服务名]" >&2; exit 1; }
+    n=$(resolve "$1")
+    [ -n "$(row "$n")" ] || { echo "没有这个服务：$1（svc list 看全部）" >&2; exit 1; }
+    echo "$n"
+}
+
+case "${1:-list}" in
+    list|ls)      cmd_list ;;
+    up|start)     n=$(need "${2:-}"); u=$(unit_of "$n")
+                  # WireGuard 首次启动先现生成密钥，不能把私钥打进固件
+                  # Typecho 是 nginx + php-fpm 两个单元，一个页面两个服务
+                  if [ "$n" = "typecho" ]; then
+                      systemctl start php8.4-fpm.service || true
+                  fi
+                  systemctl start "$u" && echo "$n 已启动（$(port_of "$n")）" && cmd_open "$n" ;;
+    down|stop)    n=$(need "${2:-}"); u=$(unit_of "$n")
+                  if [ "$n" = "typecho" ]; then
+                      systemctl stop php8.4-fpm.service || true
+                  fi
+                  systemctl stop "$u" && echo "$n 已停止" ;;
+    restart)      n=$(need "${2:-}"); u=$(unit_of "$n")
+                  systemctl restart "$u" && echo "$n 已重启" ;;
+    status)       n=$(need "${2:-}"); u=$(unit_of "$n")
+                  systemctl status "$u" --no-pager -l | head -20 ;;
+    logs)         n=$(need "${2:-}"); u=$(unit_of "$n")
+                  journalctl -u "$u" -f -n 50 ;;
+    open)         cmd_open "$(need "${2:-}")" ;;
+    -h|--help|help)
+        sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) echo "未知子命令：$1（试 svc list / svc up qbittorrent）" >&2; exit 1 ;;
+esac

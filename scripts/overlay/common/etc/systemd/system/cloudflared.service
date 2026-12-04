@@ -1,0 +1,19 @@
+# Cloudflare Tunnel 客户端（cloudflared）
+#
+# 没有面板，纯客户端。在 Cloudflare Zero Trust 后台建隧道，拿到 token 后写进
+# /etc/cloudflared/tunnel.env（TUNNEL_TOKEN=...），再 `svc up cloudflared`。
+# 它会把本地端口安全地暴露到公网，不用开路由器端口 —— 适合这台在 NAT 后面的设备。
+#
+# 没有 [Install]：默认不自启（没 token 起了也会退）。
+[Unit]
+Description=Cloudflare Tunnel client
+Documentation=https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/cloudflared/tunnel.env
+ExecStart=/opt/cloudflared/cloudflared --no-autoupdate tunnel run
+Restart=on-failure
+RestartSec=10

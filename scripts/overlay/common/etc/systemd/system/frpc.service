@@ -1,0 +1,15 @@
+# frp 客户端（内网穿透）
+#
+# 配置在 /etc/frp/frpc.toml，填服务端地址 + token 后 `svc up frpc`。
+# 没有 [Install]：默认不自启。
+[Unit]
+Description=frp client (frpc)
+Documentation=https://github.com/fatedier/frp
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/frp/frpc -c /etc/frp/frpc.toml
+Restart=on-failure
+RestartSec=10

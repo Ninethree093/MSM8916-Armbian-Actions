@@ -1,0 +1,15 @@
+# aria2 —— 下载引擎，配 AriaNg（中文界面）用
+#
+# 本体没有界面，AriaNg 是纯静态页（/opt/ariang，由 nginx 在 6801 提供），
+# 浏览器里填 RPC 地址 http://<设备IP>:6800/jsonrpc + 下面这个密钥即可。
+# 没有 [Install]：默认不自启，`svc up aria2` 开。
+[Unit]
+Description=aria2 download daemon (RPC on 6800)
+Documentation=https://aria2.github.io/manual/en/html/
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/aria2c --conf-path=/etc/aria2/aria2.conf
+Restart=on-failure
+RestartSec=3

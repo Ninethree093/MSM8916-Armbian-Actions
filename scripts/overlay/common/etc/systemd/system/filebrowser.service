@@ -1,0 +1,17 @@
+# FileBrowser（中文文件管理，8081）
+#
+# 注意：原来的 filebrowser/filebrowser 仓库 2026-07 已归档，这里用的是活跃分支
+# gtsteffaniak/filebrowser（FileBrowser Quantum），Apache-2.0，自带 zh-cn/zh-tw。
+# 没有 [Install]：默认不自启，`svc up filebrowser` 开。
+[Unit]
+Description=FileBrowser (web file manager on 8081)
+Documentation=https://github.com/gtsteffaniak/filebrowser
+After=network.target
+
+[Service]
+Type=simple
+User=fb
+Group=fb
+ExecStart=/opt/filebrowser/filebrowser -p 8081 -a 0.0.0.0 -d /var/lib/filebrowser/filebrowser.db -r /srv/files
+Restart=on-failure
+RestartSec=3

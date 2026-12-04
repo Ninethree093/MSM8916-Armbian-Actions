@@ -1,0 +1,45 @@
+# mihomo 配置模板。填好代理节点/订阅后 `svc up mihomo`。
+#
+# 面板：http://<设备IP>:9092 （metacubexd，中文）
+# 控制接口只监听 127.0.0.1:9091，metacubexd 走同机反代过去的，不暴露到局域网。
+mixed-port: 7890
+allow-lan: true
+bind-address: '*'
+mode: rule
+log-level: info
+ipv6: false
+
+# 面板（metacubexd 在 9092 是纯静态页，由它自己去连这个控制接口）
+# 控制接口只给局域网，带 secret；浏览器里填 http://<设备IP>:9091 + 这个密码
+external-controller: 0.0.0.0:9091
+secret: msm8916-mihomo
+external-ui: ''
+
+# TUN：手机/电脑把网关指到本机就能全局代理（也可只给本机用）
+tun:
+  enable: true
+  stack: gvisor
+  device: Mihomo
+  auto-route: true
+  auto-detect-interface: true
+  dns-hijack:
+    - any:53
+
+dns:
+  enable: true
+  listen: 0.0.0.0:1053
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+
+proxies: []
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - DIRECT
+rules:
+  - GEOIP,CN,DIRECT
+  - MATCH,PROXY

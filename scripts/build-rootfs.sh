@@ -83,6 +83,14 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
 PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,docker-cli,docker-compose,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged,cockpit-sosreport,curl,wget,rsync,htop,qrtr-tools,hostapd"
+# 一体化服务（全部来自 Debian 官方源，arm64 原生）：
+#   samba            SMB 共享            smbd 常驻约 26MB
+#   aria2            下载引擎（配 AriaNg）11MB
+#   qbittorrent-nox  BT（中文 WebUI）    41MB
+#   syncthing        文件同步（中文）    14MB
+#   nginx + php-fpm  Typecho 的运行时（也是 AriaNg / metacubexd 的静态服务器）
+# 这些包都不大，但服务默认不启动 —— 464MB 内存全开必爆，用 svc 按需开。
+PKGS="$PKGS,samba,samba-common-bin,aria2,qbittorrent-nox,syncthing,nginx,php-fpm,php-sqlite3,php-mbstring,php-curl,php-xml,php-gd,unzip"
 
 # 包名预检：一个名字写错就会在 apt 阶段白跑几分钟。
 # （#33 就是栽在 docker-compose-v2 / cockpit-files 这两个不存在的包名上）
@@ -212,6 +220,92 @@ fi
 # cockpit/docker），只做服务启停 + 状态展示，容器管理交给 DPanel（中文）。
 #
 # 想装回来的话：手动执行 scripts/install-cockpit-dockermanager.sh
+
+# ---- 3.9 一体化服务：官方静态二进制 ----
+# dufs / cloudflared / frpc / mihomo / FileBrowser / AriaNg / metacubexd
+# 这些都不在 Debian 源里，官方只发 Release 资产。版本号全部写死 —— 用 latest
+# 会让「同一个 commit 编出不同镜像」，出问题没法复现。
+log "安装一体化服务的官方二进制"
+svc_tmp=/tmp/svcpkg
+sudo rm -rf "$svc_tmp"; mkdir -p "$svc_tmp"
+fetch() {  # $1=url  $2=输出文件
+    curl -fsSL --retry 3 --retry-delay 2 -m 300 -o "$2" "$1" || {
+        echo "::error::下载失败：$1"; exit 1; }
+}
+GB=https://github.com
+
+fetch "$GB/sigoden/dufs/releases/download/v0.47.0/dufs-v0.47.0-aarch64-unknown-linux-musl.tar.gz" "$svc_tmp/dufs.tgz"
+fetch "$GB/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-linux-arm64" "$svc_tmp/cloudflared"
+fetch "$GB/fatedier/frp/releases/download/v0.72.0/frp_0.72.0_linux_arm64.tar.gz" "$svc_tmp/frp.tgz"
+fetch "$GB/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-linux-arm64-v1.19.34.gz" "$svc_tmp/mihomo.gz"
+fetch "$GB/gtsteffaniak/filebrowser/releases/download/v2.1.0-stable/linux-arm64-filebrowser" "$svc_tmp/filebrowser"
+fetch "$GB/mayswind/AriaNg/releases/download/1.3.15/AriaNg-1.3.15.zip" "$svc_tmp/ariang.zip"
+fetch "$GB/MetaCubeX/metacubexd/releases/download/v1.278.1/compressed-dist.tgz" "$svc_tmp/metacubexd.tgz"
+fetch "$GB/typecho/typecho/releases/download/v1.3.0/typecho.zip" "$svc_tmp/typecho.zip"
+
+# dufs
+sudo mkdir -p "$OUT/opt/dufs"
+tar xzf "$svc_tmp/dufs.tgz" -C "$svc_tmp"
+sudo install -m 755 "$svc_tmp"/dufs-v0.47.0-aarch64-unknown-linux-musl/dufs "$OUT/opt/dufs/dufs"
+# cloudflared
+sudo mkdir -p "$OUT/opt/cloudflared"
+sudo install -m 755 "$svc_tmp/cloudflared" "$OUT/opt/cloudflared/cloudflared"
+# frpc
+sudo mkdir -p "$OUT/opt/frp"
+tar xzf "$svc_tmp/frp.tgz" -C "$svc_tmp"
+sudo install -m 755 "$svc_tmp/frp_0.72.0_linux_arm64/frpc" "$OUT/opt/frp/frpc"
+sudo install -m 755 "$svc_tmp/frp_0.72.0_linux_arm64/frps" "$OUT/opt/frp/frps"
+# mihomo
+sudo mkdir -p "$OUT/opt/mihomo"
+gunzip -f "$svc_tmp/mihomo.gz"
+sudo install -m 755 "$svc_tmp/mihomo" "$OUT/opt/mihomo/mihomo"
+# FileBrowser（Quantum 分支）
+sudo mkdir -p "$OUT/opt/filebrowser"
+sudo install -m 755 "$svc_tmp/filebrowser" "$OUT/opt/filebrowser/filebrowser"
+# AriaNg 静态页
+sudo mkdir -p "$OUT/opt/ariang"
+unzip -q -o "$svc_tmp/ariang.zip" -d "$svc_tmp/ariang"
+# 上游的 zip 有时把文件套一层目录，有时不套 —— 两种都要能处理
+if [ -f "$svc_tmp/ariang/index.html" ]; then
+    aria_src="$svc_tmp/ariang"
+else
+    aria_src=$(dirname "$(find "$svc_tmp/ariang" -maxdepth 2 -name index.html | head -1)")
+fi
+sudo cp -a "$aria_src/." "$OUT/opt/ariang/"
+# metacubexd 静态页
+sudo mkdir -p "$OUT/opt/metacubexd"
+mkdir -p "$svc_tmp/mcxd"
+tar xzf "$svc_tmp/metacubexd.tgz" -C "$svc_tmp/mcxd"
+if [ -d "$svc_tmp/mcxd/dist" ]; then
+    sudo cp -a "$svc_tmp/mcxd/dist/." "$OUT/opt/metacubexd/"
+else
+    sudo cp -a "$svc_tmp/mcxd/." "$OUT/opt/metacubexd/"
+fi
+[ -f "$OUT/opt/metacubexd/index.html" ] || { echo "::error::metacubexd 静态页缺少 index.html"; exit 1; }
+# Typecho 程序文件
+sudo mkdir -p "$OUT/srv/typecho"
+mkdir -p "$svc_tmp/typecho"
+unzip -q -o "$svc_tmp/typecho.zip" -d "$svc_tmp/typecho"
+if [ -f "$svc_tmp/typecho/index.php" ]; then
+    tc_src="$svc_tmp/typecho"
+else
+    tc_src=$(dirname "$(find "$svc_tmp/typecho" -maxdepth 2 -name index.php | head -1)")
+fi
+sudo cp -a "$tc_src/." "$OUT/srv/typecho/"
+
+# 真的能跑才算数：静态二进制的架构不对（比如下成 amd64）也要能跑起来才暴露。
+# ELF 的 e_machine 在偏移 18，aarch64 = 0xB7。
+for b in opt/dufs/dufs opt/cloudflared/cloudflared opt/frp/frpc opt/mihomo/mihomo opt/filebrowser/filebrowser; do
+    f="$OUT/$b"
+    [ -x "$f" ] || { echo "::error::$b 没有可执行位"; exit 1; }
+    mag=$(od -An -tx1 -j0 -N4 "$f" | tr -d ' \n')
+    mach=$(od -An -tx1 -j18 -N2 "$f" | tr -d ' \n')
+    [ "$mag" = "7f454c46" ] || { echo "::error::$b 不是 ELF"; exit 1; }
+    [ "$mach" = "b700" ] || { echo "::error::$b 不是 aarch64（e_machine=$mach，amdb64 是 3e00）"; exit 1; }
+done
+[ -f "$OUT/opt/ariang/index.html" ] || { echo "::error::AriaNg 静态页缺失"; exit 1; }
+[ -f "$OUT/srv/typecho/index.php" ] || { echo "::error::Typecho 程序缺失"; exit 1; }
+echo "  ✓ dufs / cloudflared / frp / mihomo / filebrowser / AriaNg / metacubexd / typecho"
 
 # ---- 4. overlay ----
 log "铺 overlay：common → distro → device"
@@ -381,6 +475,50 @@ systemctl enable getty@ttyGS0.service >/dev/null 2>&1 || true
 # 而镜像里又静态启用了 getty@ttyMSM0 —— 两个抢同一个 /dev/ttyMSM0，
 # 表现为串口输出乱码、提示符重复（#1~#2 实测）。mask 掉生成的那个。
 systemctl mask serial-getty@ttyMSM0.service >/dev/null 2>&1 || true
+
+# ---- 一体化服务的账号与目录 ----
+# 每个占资源的服务跑在独立系统用户下，坏了也炸不到宿主。
+#   qbt  qBittorrent      fb   FileBrowser      srv  Syncthing
+getent group qbt >/dev/null || groupadd -r qbt
+getent passwd qbt >/dev/null || useradd -r -g qbt -d /var/lib/qbittorrent -s /usr/sbin/nologin qbt
+getent group fb >/dev/null || groupadd -r fb
+getent passwd fb >/dev/null || useradd -r -g fb -d /var/lib/filebrowser -s /usr/sbin/nologin fb
+getent passwd srv >/dev/null || useradd -r -m -d /var/lib/syncthing -s /usr/sbin/nologin srv
+getent group srv >/dev/null || groupadd -r srv
+
+mkdir -p /srv/files /srv/downloads /srv/typecho
+mkdir -p /var/lib/qbittorrent /var/lib/filebrowser /var/lib/aria2
+mkdir -p /var/lib/syncthing
+chown -R qbt:qbt /var/lib/qbittorrent
+chown -R fb:fb /var/lib/filebrowser
+chown -R srv:srv /var/lib/syncthing
+chown -R www-data:www-data /srv/typecho
+# /srv/files 给 dufs(root) 和 filebrowser(fb) 共用
+chown -R fb:fb /srv/files
+chmod 775 /srv/files
+usermod -aG fb root 2>/dev/null || true
+
+# nginx：默认站点不要（它占 80），只留我们自己的三个站
+rm -f /etc/nginx/sites-enabled/default
+for s in typecho ariang metacubexd; do
+    ln -sf "/etc/nginx/sites-available/$s.conf" "/etc/nginx/sites-enabled/$s.conf"
+done
+nginx -t 2>&1 | grep -q "syntax is ok" || { echo "::error::nginx 配置有误"; nginx -t; exit 1; }
+# nginx 常开：AriaNg(6801) 和 metacubexd(9092) 都是它的静态页，关了页面就 404。
+# 它本身只占约 8MB，而且 svc 的端口表里三个服务都指向它。
+systemctl enable nginx.service >/dev/null 2>&1 || true
+# php-fpm 只在 svc up typecho 时拉起来，平时不占内存
+systemctl disable php8.4-fpm.service >/dev/null 2>&1 || true
+# Samba / Syncthing 一律不允许开机自启（内存就那么点，按需开）
+systemctl disable smbd.service nmbd.service samba-ad-dc.service >/dev/null 2>&1 || true
+
+# Samba 账号：Samba 有自己的密码库，系统账号有了还得写一份 smbpasswd，
+# 否则 Windows 连上来一直提示密码错。这里用系统里的 user（12345678）。
+if command -v smbpasswd >/dev/null 2>&1; then
+    printf '12345678\n12345678\n' | smbpasswd -s -a user >/dev/null 2>&1 || \
+        echo "  注意：smbpasswd 初始化失败，首次共享时手工执行 sudo smbpasswd -a user"
+    testparm -s >/dev/null 2>&1 || echo "  ::warning::smb.conf 有语法问题"
+fi
 
 # Docker：默认的 json-file 日志会无限增长，在 eMMC 上迟早撑爆磁盘。
 # 限制单文件 10MB、最多 2 份，等于每个容器最多 20MB 日志。

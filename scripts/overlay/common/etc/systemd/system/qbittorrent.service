@@ -1,0 +1,20 @@
+# qBittorrent（无界面版，WebUI 在 8082）
+#
+# 上游 5.3.1 不提供 arm64 预编译，Debian 打包的是 5.1.0 —— 版本老一点但
+# 是官方源、有安全更新，比拿源码在 A53 上编 40 分钟划算。
+# 界面中文（包内自带 webui_zh_CN）。
+# 没有 [Install]：默认不自启，`svc up qbittorrent` 开。
+[Unit]
+Description=qBittorrent-nox (WebUI on 8082)
+Documentation=https://www.qbittorrent.org/
+After=network.target
+
+[Service]
+Type=simple
+User=qbt
+Group=qbt
+Environment=QBT_PROFILE=/var/lib/qbittorrent
+ExecStart=/usr/bin/qbittorrent-nox --profile=/var/lib/qbittorrent --webui-port=8082
+Restart=on-failure
+RestartSec=5
+# 首次登录的临时密码在日志里：svc logs qbittorrent | grep 'temporary password'
