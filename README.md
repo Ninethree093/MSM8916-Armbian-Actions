@@ -23,7 +23,7 @@
 - **USB 主机模式**：接 USB 网卡当有线网关，实测 100 Mbps 链路
 - **WiFi 热点** `MSM8916-Ninethree`，ping 网关 6 ms，客户端能正常上网（NAT 已配）
 - **Docker 26.1.5** + 三个国内镜像加速，`docker pull` 不再卡
-- **Cockpit**（9090，中文端口页 / Docker 页）+ **DPanel**（8807，中文容器面板）
+- **Cockpit**（90，中文端口 / Docker / 温度 / 网络唤醒 四页）+ **DPanel**（8807，中文容器面板）
 - 软件源走华为云，实测比默认源快 26 倍，且补上了 `trixie-security`
 - 4G 待验证：镜像里带了 ModemManager / rmtfs / libqmi，但本机 aboot 屏蔽了 modem
 
@@ -208,7 +208,7 @@ usb-mode host --temp  # 只切这一次，重启后回到记住的值
 `usb-mode` 往里面写 `host` / `device`。路径按 glob 查找，不写死控制器名。
 
 **实测结论（jz02v10 + USB 网卡）**：切到主机模式后插 USB 网卡，能从路由器
-DHCP 到地址（实测 `192.168.10.44`），`ping` 1–2ms，22 / 9090 / 7991 均可访问。
+DHCP 到地址（实测 `192.168.10.44`），`ping` 1–2ms，22 / 90 / 3000 / 7991 均可访问。
 也就是这颗 PHY 的 VBUS 供电确实支持主机模式。
 
 三个注意点：
@@ -378,7 +378,7 @@ docker run --rm --memory 128m alpine uname -m   # 应该输出 aarch64
 
 | 项 | 值 |
 | --- | --- |
-| 地址 | `https://<设备IP>:9090`（自签证书，浏览器会提示，继续即可） |
+| 地址 | `https://<设备IP>:90`（自签证书，浏览器会提示，继续即可） |
 | 登录 | 系统账号，即 `root` / `12345678` |
 | 常驻内存 | 约 40–60 MB（对比 1Panel 的 ~150MB） |
 | 启动方式 | socket 激活（`cockpit.socket`），不用时几乎不占资源 |
@@ -399,8 +399,11 @@ docker run --rm --memory 128m alpine uname -m   # 应该输出 aarch64
 | --- | --- | --- |
 | **端口** | **本项目自带** | 列出所有监听端口，HTTP 类可直接点开；标注是否仅本机、属于哪个 Docker 容器 |
 | **Docker** | **本项目自带** | Docker 守护进程的启动 / 停止 / 重启 + 状态与占用 |
+| **温度** | **本项目自带** | CPU 0/1、CPU 2/3、GPU、4G、摄像头、PM8916 六路传感器，5 秒刷新，60/75°C 分级变色 |
+| **网络唤醒** | **本项目自带** | 目标列表 + 一键发 WOL 魔术包，可增删目标（写 `/etc/wol/targets.conf`） |
 
-两个都是自写的，各四个文件、约 12KB、纯前端零依赖零内存。
+四个都是自写的，各四个文件、纯前端零依赖零内存。温度页调 `temp`、
+唤醒页调 `wol`，和命令行同一套逻辑 —— 页面出问题在终端能原样复现。
 
 **为什么去掉了社区那个 Docker Manager**（`cockpit-dockermanager`）：
 它只做容器管理、界面纯英文，而「把 Docker 停掉省内存」这个高频操作它反而
@@ -417,7 +420,7 @@ docker run --rm --memory 128m alpine uname -m   # 应该输出 aarch64
   同时有 TUI/Web/Cockpit 三种形态），但它**只展示不跳转**——JS 里
   `href` / `window.open` 出现 0 次，而且界面纯英文
 
-自己写的好处是可以做成中文、按端口判断协议（443/8443/9090 自动用 https）、
+自己写的好处是可以做成中文、按端口判断协议（443/8443/90 自动用 https）、
 区分「0.0.0.0 监听」和「仅 127.0.0.1 监听」（后者不能从他机打开），
 并把 `docker ps` 的端口映射关联成容器名。
 
@@ -475,8 +478,8 @@ dpanel down       # 停止
 
 ## 预装服务：`svc` 一键开关
 
-镜像里预装了 10 个常用服务，但**默认全部不启动**——464MB 内存全开会爆，
-所以约定是「装好、要用再开」。
+镜像里预装了 12 个常用服务，但**默认全部不启动**——464MB 内存全开会爆，
+所以约定是「装好、要用再开」。fn-knock 以前是开机自启的，现在也归到这里。
 
 ```sh
 svc list              # 全部服务：状态 / 端口 / 说明
@@ -497,13 +500,57 @@ svc logs mihomo       # 跟日志
 | Typecho | `:8083` | 中文博客，首次打开是安装向导（选 SQLite） |
 | Cloudflare Tunnel | — | token 写进 `/etc/cloudflared/tunnel.env` |
 | frpc | — | 配置 `/etc/frp/frpc.toml` |
-| mihomo + metacubexd | `:9092` | 代理内核，面板填 `:9091` + secret |
+| mihomo + metacubexd | `:9090/ui` | 代理内核，端口全用默认值（7890 / 9090 + secret） |
+| SimAdmin | `:3000` | SIM/eSIM、短信、蜂窝、DDNS、OTA（中文），首次打开设密码 |
+| fn-knock | `:7991` | 安全网关（反代 / 认证 / WAF / 隧道），默认不自启 |
 
 常驻内存实测（jz02v10）：smbd 26MB、qbittorrent-nox 41MB、syncthing 14MB、
 aria2 11MB。**别同时开太多**，尤其 qBittorrent 跑大种子时。
 
-nginx 是唯一常开的（约 8MB）：它给 AriaNg（6801）、metacubexd（9092）、
-Typecho（8083）当静态服务器。php-fpm 只在 `svc up typecho` 时拉起。
+nginx 是唯一常开的（约 8MB）：它给 AriaNg（6801）、Typecho（8083）当静态服务器。
+metacubexd 现在由 mihomo 的 `external-ui` 自己托管，不再需要 nginx。
+php-fpm 只在 `svc up typecho` 时拉起。
+
+### 不在 `svc` 里的三条命令
+
+**`temp`** —— 温度。直接读 `/sys/class/hwmon`，和 Cockpit「温度」页同源：
+
+```sh
+temp
+# cpu0_1_thermal|temp|53000
+# cpu2_3_thermal|temp|53000
+# gpu_thermal|temp|53000
+# modem_thermal|temp|54000
+# ...
+```
+
+msm8916 的 tsens 驱动注册了 6 个传感器（cpu0_1 / cpu2_3 / gpu / modem /
+camera / pm8916）。空载 45–55°C 正常，75°C 以上说明压不住，该关服务了。
+
+**`wol`** —— 网络唤醒，给局域网里支持 WOL 的电脑 / NAS 发魔术包：
+
+```sh
+wol add nas AA:BB:CC:DD:EE:FF
+wol            # 列出目标（顺带用 ARP 表标一下谁已经在线）
+wol nas        # 发唤醒包
+```
+
+方向要说清楚：这是**本机去叫醒别人**。反过来做不到 —— USB 取电的 dongle
+一断电就停，网卡也没有待机供电。目标机必须是有线网卡且 BIOS 里开了 WOL。
+
+**`fw`** —— 可选防火墙（nftables），**默认关闭**：
+
+```sh
+fw status   # 看当前有没有在过滤
+fw on       # 启用；90 秒内不 fw keep 会自动回滚，防止把自己关在门外
+fw off      # 关闭（只删自己的表，不动 Docker / 热点的规则）
+```
+
+默认为什么关：镜像原本就**没有任何 INPUT 过滤**，只有 Docker 和热点留下的
+NAT / FORWARD 规则。开了 `fw` 之后也只拦「上行侧新入站」——局域网与管理口
+（`usb*`、`wlan*`、`eth*`、`docker*`、`tun*`）全放行，封的是 4G 侧
+（`wwan*`、`rmnet*`）的入站扫描。FORWARD 一律不碰，否则热点共享和容器网络
+会一起断。
 
 ## 为什么不是 Armbian
 
@@ -850,7 +897,7 @@ rootfs 分区完全不动，你的数据、装的服务、配置全在。这是�
 | rootfs 挂载 + systemd | ✅ | 登录后 systemctl 无 failed 单元 |
 | USB 网卡（RNDIS） | ✅ | Windows 出现新网卡，`192.168.100.1` SSH 可登录 |
 | USB 串口控制台 | ✅ | COM 口登录（`getty@ttyGS0`） |
-| USB 主机模式（OTG 转接） | ✅ | 插 USB 网卡后 DHCP 到 `192.168.10.44`，链路 100 Mbps，22 / 9090 / 7991 均可访问 |
+| USB 主机模式（OTG 转接） | ✅ | 插 USB 网卡后 DHCP 到 `192.168.10.44`，链路 100 Mbps，22 / 90 / 7991 均可访问 |
 | WiFi 热点（hostapd） | ✅ | 电脑/手机可连，ping 网关 **6 ms**（改前 30–180 ms） |
 | 热点吞吐 | ⚠️ | 下行 8.06–13.29 Mbps，上行 20.41–28.74 Mbps（wcn36xx 无发送帧聚合，见下文） |
 | 热点 NAT（客户端能上网） | ✅ | 手机连热点后访问外网正常，MASQUERADE 针对 `192.168.101.0/24` |
@@ -860,8 +907,12 @@ rootfs 分区完全不动，你的数据、装的服务、配置全在。这是�
 | zram swap | ✅ | `231 MB`（约为内存一半） |
 | Docker | ✅ | `26.1.5+dfsg1`，`docker.service` active，overlay2 |
 | Docker 镜像加速 | ✅ | `daemon.json` 预置三个国内 mirror，`docker pull` 不再超时 |
-| Cockpit | ✅ | 9090 可登录，含**端口页** + **Docker 页**两个自写插件 |
+| Cockpit | ✅ | 90 可登录，含**端口 / Docker / 温度 / 网络唤醒**四页自写插件 |
 | DPanel | ✅ | 8807 可打开，能从 Docker 页一键启停、看流式日志 |
+| 温度传感器 | ✅ | `temp` 读出 6 路，空载 CPU 53°C / PM8916 47°C |
+| 网络唤醒 | 🔧 | `wol` + Cockpit 页已就绪；需局域网里有支持 WOL 的目标机才能实测 |
+| 防火墙 `fw` | 🔧 | nftables 已装，规则默认不启用；`fw on` 后只拦上行侧入站 |
+| SimAdmin | 🔧 | v1.2.5 已装（`/opt/simadmin`，3000），本机 modem 被 aboot 屏蔽，蜂窝功能无法验证 |
 | 4G / SIM | 🔧 | 镜像已带 ModemManager/rmtfs/libqmi；需自备基带固件（本机 aboot 屏蔽了 modem，用不了） |
 
 一次构建产出的东西，从上到下对应「刷一次就够」：

@@ -1,0 +1,114 @@
+#!/bin/sh
+# wol —— 网络唤醒（Wake-on-LAN）发包工具
+#
+#   wol                    列出已保存的目标
+#   wol list               同上
+#   wol add <名字> <MAC>   添加/覆盖一个目标
+#   wol del <名字>         删除
+#   wol <名字|MAC>         发魔术包
+#
+# 目标存在 /etc/wol/targets.conf，一行一个：名字|MAC
+#
+# 说明：这是"发唤醒包"的工具 —— 让本机去叫醒局域网里支持 WOL 的电脑/NAS。
+# 反过来（别人叫醒这台随身 WiFi）做不到：USB 取电的 dongle 断电即停，
+# 网卡也没有 Vaux 待机供电。
+set -eu
+
+CONF=/etc/wol/targets.conf
+IF=""
+
+iface() {
+    # 优先默认路由那块网卡（主机模式下是 USB 网卡），否则退回无线/管理口
+    d=$(ip route show default 2>/dev/null | awk '/default/{print $5; exit}')
+    [ -n "${d:-}" ] || d=$(ip -br link 2>/dev/null | awk '$2=="UP"{print $1}' | grep -E '^(usb|eth|en|wlan)' | head -1)
+    [ -n "${d:-}" ] || d=usb0
+    echo "$d"
+}
+
+need_root() {
+    [ "$(id -u)" = 0 ] || { echo "需要 root：sudo wol $*" >&2; exit 1; }
+}
+
+norm_mac() {
+    echo "$1" | tr 'A-F' 'a-f' | tr -d ' :-'
+}
+
+valid_mac() {
+    echo "$1" | grep -qE '^[0-9a-f]{12}$'
+}
+
+cmd_list() {
+    if [ ! -s "$CONF" ]; then
+        echo "还没有保存的目标。添加一个：wol add nas AA:BB:CC:DD:EE:FF"
+        return 0
+    fi
+    printf '%-14s %-18s %s\n' 名字 MAC 状态
+    printf '%-14s %-18s %s\n' ------------ ------------------ ------
+    while IFS='|' read -r n m rest; do
+        [ -n "$n" ] || continue
+        case "$n" in \#*) continue;; esac
+        # 顺手探一下这个 MAC 在不在 ARP 表里（在 = 大概已经开机）
+        st="未在 ARP"
+        if ip neigh 2>/dev/null | tr 'A-F' 'a-f' | tr -d ':' | grep -qi "$(norm_mac "$m")"; then
+            st="已在线"
+        fi
+        printf '%-14s %-18s %s\n' "$n" "$m" "$st"
+    done < "$CONF"
+}
+
+cmd_add() {
+    need_root add
+    [ $# -ge 2 ] || { echo "用法: wol add <名字> <MAC>" >&2; exit 1; }
+    n=$1; m=$(echo "$2" | tr 'A-F' 'a-f' | sed 's/-/:/g')
+    valid_mac "$(norm_mac "$m")" || { echo "MAC 格式不对：$2（要 AA:BB:CC:DD:EE:FF）" >&2; exit 1; }
+    mkdir -p "$(dirname "$CONF")"
+    touch "$CONF"
+    # 同名覆盖：先删旧的再加
+    grep -v "^$n|" "$CONF" > "$CONF.tmp" 2>/dev/null || true
+    echo "$n|$m" >> "$CONF.tmp"
+    mv "$CONF.tmp" "$CONF"
+    chmod 644 "$CONF"
+    echo "已保存：$n → $m"
+}
+
+cmd_del() {
+    need_root del
+    [ $# -ge 1 ] || { echo "用法: wol del <名字>" >&2; exit 1; }
+    [ -f "$CONF" ] || { echo "没有 $CONF" >&2; exit 1; }
+    grep -v "^$1|" "$CONF" > "$CONF.tmp" 2>/dev/null || true
+    mv "$CONF.tmp" "$CONF"
+    echo "已删除：$1"
+}
+
+cmd_send() {
+    [ $# -ge 1 ] || { echo "用法: wol <名字|MAC>" >&2; exit 1; }
+    arg=$1
+    mac=""
+    # 先当名字查，查不到再当 MAC
+    if [ -f "$CONF" ]; then
+        mac=$(awk -F'|' -v n="$arg" '$1==n{print $2; exit}' "$CONF")
+    fi
+    [ -n "$mac" ] || mac=$arg
+    valid_mac "$(norm_mac "$mac")" || {
+        echo "既不是已保存的名字，也不是合法 MAC：$arg" >&2
+        echo "已保存的目标："; cmd_list >&2; exit 1; }
+    command -v etherwake >/dev/null || { echo "缺 etherwake：apt install etherwake" >&2; exit 1; }
+    IF=$(iface)
+    # etherwake 要原始套接字，必须 root
+    if etherwake -i "$IF" "$mac" 2>/dev/null; then
+        echo "已向 $mac 发送唤醒包（网卡 $IF）"
+        echo "如果没醒：确认目标机 BIOS/网卡开了 Wake-on-LAN，且用的是有线网卡"
+    else
+        echo "发送失败（网卡 $IF）。换个网卡试试：ip -br link 看有哪些" >&2
+        exit 1
+    fi
+}
+
+case "${1:-list}" in
+    list|ls|"")   cmd_list ;;
+    add)          shift; cmd_add "$@" ;;
+    del|rm)       shift; cmd_del "$@" ;;
+    -h|--help|help)
+        sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *)            cmd_send "$@" ;;
+esac

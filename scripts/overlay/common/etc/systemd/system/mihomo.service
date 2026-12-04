@@ -1,8 +1,8 @@
 # mihomo（Clash.Meta 内核）—— TUN 透明代理
 #
-# 内核侧已确认：/dev/net/tun 存在、ip_forward=1、nftables 有。
-# 面板用官方 metacubexd（中文），nginx 在 9092 提供静态页，
-# 控制接口只开在本机 9091（不对外，避免被随便改规则）。
+# 内核侧已确认：/dev/net/tun 存在、ip_forward=1。
+# 端口全走默认：7890 混合代理、9090 控制接口 + 面板（external-ui 直接托管
+# /opt/metacubexd，访问 http://<设备IP>:9090/ui）。Cockpit 已让到 90，不撞车。
 #
 # 配置在 /etc/mihomo/config.yaml，第一次是空模板，要把订阅/节点填进去。
 # 没有 [Install]：默认不自启，`svc up mihomo` 开。

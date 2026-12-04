@@ -1,7 +1,10 @@
 # mihomo 配置模板。填好代理节点/订阅后 `svc up mihomo`。
 #
-# 面板：http://<设备IP>:9092 （metacubexd，中文）
-# 控制接口只监听 127.0.0.1:9091，metacubexd 走同机反代过去的，不暴露到局域网。
+# 端口一律用 mihomo（clash 生态）的默认值，方便直接套现成的订阅/面板配置：
+#   7890  混合代理端口（HTTP + SOCKS5）
+#   9090  控制接口 + 面板（default 就是 9090；Cockpit 已让到 90，不再撞车）
+#   9090/ui  metacubexd 中文面板（由 mihomo 自己的 external-ui 托管）
+#
 mixed-port: 7890
 allow-lan: true
 bind-address: '*'
@@ -9,11 +12,12 @@ mode: rule
 log-level: info
 ipv6: false
 
-# 面板（metacubexd 在 9092 是纯静态页，由它自己去连这个控制接口）
-# 控制接口只给局域网，带 secret；浏览器里填 http://<设备IP>:9091 + 这个密码
-external-controller: 0.0.0.0:9091
+# 面板：http://<设备IP>:9090/ui  （首次打开「后端地址」填 http://<设备IP>:9090）
+# secret 一定要改。控制接口开在 0.0.0.0 是为了局域网能打开面板，
+# 只在本机用的话改成 127.0.0.1:9090 更安全。
+external-controller: 0.0.0.0:9090
 secret: msm8916-mihomo
-external-ui: ''
+external-ui: /opt/metacubexd
 
 # TUN：手机/电脑把网关指到本机就能全局代理（也可只给本机用）
 tun:
@@ -27,6 +31,7 @@ tun:
 
 dns:
   enable: true
+  # 不用 53（dnsmasq 已占 192.168.101.1:53 给热点发地址）
   listen: 0.0.0.0:1053
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16

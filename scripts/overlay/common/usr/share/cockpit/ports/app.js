@@ -17,13 +17,14 @@
     53:    { name: "DNS",              web: false },
     67:    { name: "DHCP",             web: false },
     80:    { name: "HTTP",             web: true  },
+    90:    { name: "Cockpit",           web: true  },
     111:   { name: "rpcbind",          web: false },
     443:   { name: "HTTPS",            web: true  },
     1883:  { name: "MQTT",             web: false },
     2049:  { name: "NFS",              web: false },
     2375:  { name: "Docker API",       web: false },
     2376:  { name: "Docker API (TLS)", web: false },
-    3000:  { name: "Node/常见 Web",    web: true  },
+    3000:  { name: "SimAdmin",         web: true  },
     5000:  { name: "Flask/常见 Web",   web: true  },
     5001:  { name: "Dockge",           web: true  },
     5432:  { name: "PostgreSQL",       web: false },
@@ -36,13 +37,13 @@
     8807:  { name: "DPanel",           web: true  },
     8888:  { name: "常见 Web",         web: true  },
     9000:  { name: "常见 Web",         web: true  },
-    9090:  { name: "Cockpit",          web: true  },
+    9090:  { name: "mihomo 控制/面板",  web: true  },
     9091:  { name: "常见 Web",         web: true  },
     27017: { name: "MongoDB",          web: false }
   };
 
   // 这些端口默认走 https
-  var TLS_PORTS = { 443: 1, 8443: 1, 9090: 1, 2376: 1 };
+  var TLS_PORTS = { 443: 1, 8443: 1, 90: 1, 2376: 1 };
 
   var tbody = document.getElementById("rows");
   var summary = document.getElementById("summary");

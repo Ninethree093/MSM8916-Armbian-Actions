@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>温度</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="../base1/cockpit.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>温度</h1>
+      <div class="tools">
+        <span id="summary" class="summary">读取中…</span>
+        <label class="auto"><input id="auto" type="checkbox" checked> 每 5 秒刷新</label>
+        <button id="refresh" type="button">刷新</button>
+      </div>
+    </header>
+
+    <p class="hint">
+      数据直接读 <code>/sys/class/hwmon</code>（msm8916 的 tsens 温度传感器），不经 lm-sensors。
+      命令行同样能看：<code>temp</code>。
+    </p>
+
+    <div id="cards" class="cards">
+      <p class="empty">读取中…</p>
+    </div>
+
+    <p id="err" class="err" hidden></p>
+
+    <p class="note">
+      参考：这机器被动散热，空载 45–55°C 正常；长时间 75°C 以上说明压不住，
+      建议关掉不用的服务（<code>svc list</code> 看谁在跑）。
+    </p>
+  </div>
+</body>
+</html>

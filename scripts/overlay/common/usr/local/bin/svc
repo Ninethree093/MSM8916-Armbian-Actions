@@ -24,13 +24,15 @@ aria2|aria2.service|6800|下载引擎（RPC）|http://<设备IP>:6801 （AriaNg 
 qbittorrent|qbittorrent.service|8082|BT 下载（WebUI）|http://<设备IP>:8082
 syncthing|syncthing@srv.service|8384|多端文件同步|http://<设备IP>:8384
 filebrowser|filebrowser.service|8081|文件管理（中文）|http://<设备IP>:8081
-mihomo|mihomo.service|9092|代理内核（TUN）|http://<设备IP>:9092 （metacubexd 面板）
+mihomo|mihomo.service|9090|代理内核（TUN）|http://<设备IP>:9090/ui （metacubexd 面板）
+simadmin|simadmin.service|3000|SIM/eSIM、短信、蜂窝（中文）|http://<设备IP>:3000
+fn-knock|fn-knock.service|7991|安全网关（反代/认证/WAF）|http://<设备IP>:7991
 cloudflared|cloudflared.service|-|Cloudflare 隧道（无面板）|cloudflared 日志里给公网域名
 frpc|frpc.service|-|内网穿透客户端（无面板）|看 frpc 日志
 typecho|nginx.service|8083|PHP 博客（中文）|http://<设备IP>:8083
 '
 
-ALIASES="qb:qbittorrent qbit:qbittorrent qbittorrent-nox:qbittorrent fb:filebrowser"
+ALIASES="qb:qbittorrent qbit:qbittorrent qbittorrent-nox:qbittorrent fb:filebrowser sa:simadmin fn:fn-knock knock:fn-knock"
 
 resolve() {
     n=$1
@@ -70,7 +72,7 @@ cmd_list() {
         printf '%-12s %-10s %-6s %s\n' "$n" "$st" "$p" "$d"
     done
     echo
-    echo "开机自启的服务只有：ssh / NetworkManager / docker / cockpit / usb-gadget / wifi-ap / hotspot-nat"
+    echo "开机自启的只有：ssh / NetworkManager / docker / cockpit(:90) / nginx / usb-gadget / wifi-ap / hotspot-nat"
     echo "其余用 svc up <名字> 手动开，svc down 关。查看地址：svc open <名字>"
 }
 
@@ -85,6 +87,9 @@ cmd_open() {
         qbittorrent) echo "  首次登录：admin / 随机密码，见 svc logs qbittorrent | grep 'temporary password'";;
         filebrowser) echo "  首次登录：admin / admin（记得改）";;
         typecho)    echo "  首次打开是安装向导（数据库选 SQLite 最省事）";;
+        simadmin)   echo "  首次打开设置管理员密码（无默认密码，8 位以上）";;
+        mihomo)     echo "  面板首次打开：后端地址 http://<设备IP>:9090，密码在 /etc/mihomo/config.yaml 的 secret";;
+        fn-knock)   echo "  首次打开设置管理密码";;
     esac
 }
 

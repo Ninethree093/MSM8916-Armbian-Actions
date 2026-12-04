@@ -1,0 +1,31 @@
+#!/bin/sh
+# temp —— 打印本机所有温度传感器
+#
+# 输出每行：名称|标签|毫摄氏度
+# 例：cpu0_1_thermal|temp|53000
+#
+# 数据源是 hwmon（msm8916 的 tsens 驱动会把 cpu0_1 / cpu2_3 / gpu /
+# modem / camera / pm8916 六个传感器都注册出来），不依赖 lm-sensors ——
+# 只要读 sysfs，装 lm-sensors 反而多几十兆。
+set -eu
+
+found=0
+for h in /sys/class/hwmon/hwmon*; do
+    [ -d "$h" ] || continue
+    n=$(cat "$h/name" 2>/dev/null) || continue
+    for t in "$h"/temp*_input; do
+        [ -e "$t" ] || continue
+        b=${t%_input}
+        lbl=$(cat "${b}_label" 2>/dev/null || basename "$t" _input)
+        printf '%s|%s|%s\n' "$n" "$lbl" "$(cat "$t" 2>/dev/null || echo 0)"
+        found=1
+    done
+done
+
+# 有些机型只有 thermal_zone，没有 hwmon 名字
+if [ "$found" = 0 ]; then
+    for z in /sys/class/thermal/thermal_zone*; do
+        [ -e "$z/temp" ] || continue
+        printf '%s|%s|%s\n' "$(basename "$z")" "$(cat "$z/type" 2>/dev/null || echo temp)" "$(cat "$z/temp")"
+    done
+fi

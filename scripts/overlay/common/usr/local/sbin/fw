@@ -1,0 +1,113 @@
+#!/bin/sh
+# fw —— 可选防火墙（nftables）。默认关闭，`fw on` 才生效。
+#
+#   fw status    看是否在跑 + 当前规则
+#   fw on        启用（90 秒内不确认会自动回滚，防止把自己关在门外）
+#   fw keep      确认保留（取消自动回滚）
+#   fw off       关闭（只删自己的表，不动 Docker / 热点的规则）
+#
+# 设计取舍：
+#   * 只过滤 INPUT。FORWARD 归 Docker 和 hotspot-nat 管，这里碰它会打断转发。
+#   * 局域网侧（usb*/eth*/wlan*/docker*）全放行 —— 这几个口本来就是管理口，
+#     封了等于把自己锁死。
+#   * 真正拦的是 4G/上行侧（wwan*/rmnet*/ppp*）的新建入站连接，
+#     也就是说：插 4G 上网时外面扫不到你的端口，局域网内一切照旧。
+set -eu
+
+TABLE=fw
+UNIT=fw.service
+CONF=/etc/nftables-fw.conf
+
+write_conf() {
+    cat > "$CONF" <<'EOF'
+# 由 `fw on` 生成。改规则请直接改这个文件后 `fw reload`。
+# 只做 INPUT 过滤，FORWARD/OUTPUT 不动（Docker 与热点 NAT 依赖 FORWARD）。
+table inet fw {
+    chain input {
+        type filter hook input priority 0; policy drop;
+
+        ct state established,related accept
+        ct state invalid drop
+        iif lo accept
+        ip protocol icmp accept
+        ip6 nexthdr ipv6-icmp accept
+        # DHCP 客户端（从上游要地址）
+        udp sport 67 udp dport 68 accept
+
+        # 局域网/管理侧全放行：usb0（设备与主机模式）、wlan0（热点）、
+        # 以太网、Docker 网桥、TUN（mihomo）
+        iifname "usb*" accept
+        iifname "wlan*" accept
+        iifname "eth*" accept
+        iifname "en*" accept
+        iifname "docker*" accept
+        iifname "br-*" accept
+        iifname "veth*" accept
+        iifname "tun*" accept
+        iifname "Mihomo" accept
+    }
+}
+EOF
+}
+
+apply() {
+    write_conf
+    nft -f "$CONF"
+}
+
+case "${1:-status}" in
+    on)
+        [ "$(id -u)" = 0 ] || { echo "需要 root" >&2; exit 1; }
+        command -v nft >/dev/null || { echo "缺 nftables：apt install nftables" >&2; exit 1; }
+        # 已经有就重来一遍
+        nft delete table inet "$TABLE" 2>/dev/null || true
+        apply
+        systemctl enable "$UNIT" >/dev/null 2>&1 || true
+        # 让单元状态和实际规则一致（ExecStart 会再 apply 一次，幂等）
+        systemctl start "$UNIT" >/dev/null 2>&1 || true
+        echo "防火墙已启用（只拦上行侧新入站；局域网口全放行）"
+        echo
+        echo "⚠ 90 秒内没执行 'fw keep' 会自动关闭，避免 SSH 被自己切断。"
+        # 用一次性 transient timer 做回滚：即使当前 SSH 会话断了也照常触发
+        systemctl stop fw-rollback.timer 2>/dev/null || true
+        systemd-run --on-active=90 --unit=fw-rollback \
+            /usr/local/sbin/fw off --auto >/dev/null 2>&1 \
+            || echo "  （提示：自动回滚没挂上，出问题请手动 fw off）"
+        ;;
+    keep|cancel)
+        systemctl stop fw-rollback.timer 2>/dev/null || true
+        systemctl reset-failed fw-rollback.service 2>/dev/null || true
+        echo "已确认保留，自动回滚已取消。"
+        ;;
+    off)
+        nft delete table inet "$TABLE" 2>/dev/null || true
+        if [ "${2:-}" != "--auto" ]; then
+            systemctl disable "$UNIT" >/dev/null 2>&1 || true
+            # 若这张表是开机时由 fw.service 拉起来的，把单元也停掉（ExecStop 只是再删一次表）
+            systemctl stop "$UNIT" >/dev/null 2>&1 || true
+            echo "防火墙已关闭（Docker 与热点 NAT 的规则未受影响）"
+        else
+            systemctl disable "$UNIT" >/dev/null 2>&1 || true
+            echo "90 秒内未确认，已自动回滚防火墙。" | systemd-cat -t fw 2>/dev/null || true
+        fi
+        ;;
+    reload|apply)
+        [ "$(id -u)" = 0 ] || { echo "需要 root" >&2; exit 1; }
+        nft delete table inet "$TABLE" 2>/dev/null || true
+        apply
+        echo "规则已重新加载"
+        ;;
+    status)
+        if nft list table inet "$TABLE" >/dev/null 2>&1; then
+            echo "状态：已启用（开机自启：$(systemctl is-enabled "$UNIT" 2>/dev/null || echo no)）"
+        else
+            echo "状态：未启用（系统当前没有任何 INPUT 过滤，只有 NAT/FORWARD 规则）"
+        fi
+        echo
+        nft list table inet "$TABLE" 2>/dev/null || true
+        ;;
+    -h|--help|help)
+        sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *)
+        echo "未知参数：$1（试 fw status / fw on / fw off）" >&2; exit 1 ;;
+esac

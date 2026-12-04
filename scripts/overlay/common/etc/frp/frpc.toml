@@ -11,5 +11,5 @@ auth.token = "换成服务端的 token"
 name = "cockpit"
 type = "tcp"
 localIP = "127.0.0.1"
-localPort = 9090
+localPort = 90
 remotePort = 19090

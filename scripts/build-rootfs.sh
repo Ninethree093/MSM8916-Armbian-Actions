@@ -91,6 +91,8 @@ PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbuti
 #   nginx + php-fpm  Typecho 的运行时（也是 AriaNg / metacubexd 的静态服务器）
 # 这些包都不大，但服务默认不启动 —— 464MB 内存全开必爆，用 svc 按需开。
 PKGS="$PKGS,samba,samba-common-bin,aria2,qbittorrent-nox,syncthing,nginx,php-fpm,php-sqlite3,php-mbstring,php-curl,php-xml,php-gd,unzip"
+# nftables 只给可选的 fw 防火墙用（默认关闭）；etherwake 是网络唤醒的发包工具
+PKGS="$PKGS,nftables,etherwake"
 
 # 包名预检：一个名字写错就会在 apt 阶段白跑几分钟。
 # （#33 就是栽在 docker-compose-v2 / cockpit-files 这两个不存在的包名上）
@@ -243,18 +245,27 @@ fetch "$GB/mayswind/AriaNg/releases/download/1.3.15/AriaNg-1.3.15.zip" "$svc_tmp
 fetch "$GB/MetaCubeX/metacubexd/releases/download/v1.278.1/compressed-dist.tgz" "$svc_tmp/metacubexd.tgz"
 fetch "$GB/typecho/typecho/releases/download/v1.3.0/typecho.zip" "$svc_tmp/typecho.zip"
 
+# 上游 tar 包的内层目录名不稳定：dufs 是 `tar -czf x.tar.gz *`（二进制直接在根），
+# frp 是 `frp_0.72.0_linux_arm64/`，改版本号就变。所以一律 find 定位，不写死路径。
+untar_pick() {  # $1=tarball $2=要取的文件名 → 结果放 $P
+    d="$svc_tmp/x.$$"; mkdir -p "$d"
+    tar xzf "$1" -C "$d" || { echo "::error::解包失败 $1"; exit 1; }
+    P=$(find "$d" -maxdepth 2 -type f -name "$2" | head -1)
+    [ -n "$P" ] || { echo "::error::$1 里找不到 $2"; exit 1; }
+}
 # dufs
 sudo mkdir -p "$OUT/opt/dufs"
-tar xzf "$svc_tmp/dufs.tgz" -C "$svc_tmp"
-sudo install -m 755 "$svc_tmp"/dufs-v0.47.0-aarch64-unknown-linux-musl/dufs "$OUT/opt/dufs/dufs"
+untar_pick "$svc_tmp/dufs.tgz" dufs
+sudo install -m 755 "$P" "$OUT/opt/dufs/dufs"
 # cloudflared
 sudo mkdir -p "$OUT/opt/cloudflared"
 sudo install -m 755 "$svc_tmp/cloudflared" "$OUT/opt/cloudflared/cloudflared"
-# frpc
+# frpc / frps
 sudo mkdir -p "$OUT/opt/frp"
-tar xzf "$svc_tmp/frp.tgz" -C "$svc_tmp"
-sudo install -m 755 "$svc_tmp/frp_0.72.0_linux_arm64/frpc" "$OUT/opt/frp/frpc"
-sudo install -m 755 "$svc_tmp/frp_0.72.0_linux_arm64/frps" "$OUT/opt/frp/frps"
+untar_pick "$svc_tmp/frp.tgz" frpc
+sudo install -m 755 "$P" "$OUT/opt/frp/frpc"
+untar_pick "$svc_tmp/frp.tgz" frps
+sudo install -m 755 "$P" "$OUT/opt/frp/frps"
 # mihomo
 sudo mkdir -p "$OUT/opt/mihomo"
 gunzip -f "$svc_tmp/mihomo.gz"
@@ -295,17 +306,39 @@ sudo cp -a "$tc_src/." "$OUT/srv/typecho/"
 
 # 真的能跑才算数：静态二进制的架构不对（比如下成 amd64）也要能跑起来才暴露。
 # ELF 的 e_machine 在偏移 18，aarch64 = 0xB7。
-for b in opt/dufs/dufs opt/cloudflared/cloudflared opt/frp/frpc opt/mihomo/mihomo opt/filebrowser/filebrowser; do
-    f="$OUT/$b"
-    [ -x "$f" ] || { echo "::error::$b 没有可执行位"; exit 1; }
+chk_arch() {
+    f="$1"
+    [ -x "$f" ] || { echo "::error::${f#$OUT/} 没有可执行位"; exit 1; }
     mag=$(od -An -tx1 -j0 -N4 "$f" | tr -d ' \n')
     mach=$(od -An -tx1 -j18 -N2 "$f" | tr -d ' \n')
-    [ "$mag" = "7f454c46" ] || { echo "::error::$b 不是 ELF"; exit 1; }
-    [ "$mach" = "b700" ] || { echo "::error::$b 不是 aarch64（e_machine=$mach，amdb64 是 3e00）"; exit 1; }
+    [ "$mag" = "7f454c46" ] || { echo "::error::${f#$OUT/} 不是 ELF"; exit 1; }
+    [ "$mach" = "b700" ] || { echo "::error::${f#$OUT/} 不是 aarch64（e_machine=$mach，amd64 是 3e00）"; exit 1; }
+}
+for b in opt/dufs/dufs opt/cloudflared/cloudflared opt/frp/frpc opt/mihomo/mihomo opt/filebrowser/filebrowser; do
+    chk_arch "$OUT/$b"
 done
 [ -f "$OUT/opt/ariang/index.html" ] || { echo "::error::AriaNg 静态页缺失"; exit 1; }
 [ -f "$OUT/srv/typecho/index.php" ] || { echo "::error::Typecho 程序缺失"; exit 1; }
 echo "  ✓ dufs / cloudflared / frp / mihomo / filebrowser / AriaNg / metacubexd / typecho"
+
+# ---- 3.10 SimAdmin（SIM/eSIM、蜂窝、短信、DDNS 面板）----
+# 官方 aarch64 静态构建（musl，GPL-3.0），装到 /opt/simadmin，默认不自启。
+# 包内结构固定为 simadmin / meta.json / www/（上游安装脚本校验的就是这三个）。
+log "安装 SimAdmin"
+fetch "$GB/3899/SimAdmin/releases/download/v1.2.5/simadmin-aarch64-v1.2.5.tar.gz" "$svc_tmp/simadmin.tgz"
+rm -rf "$svc_tmp/simadmin"; mkdir -p "$svc_tmp/simadmin"
+tar xzf "$svc_tmp/simadmin.tgz" -C "$svc_tmp/simadmin"
+sa_bin=$(find "$svc_tmp/simadmin" -maxdepth 3 -type f -name simadmin | head -1)
+[ -n "$sa_bin" ] || { echo "::error::SimAdmin 包里找不到主程序"; exit 1; }
+sa_dir=$(dirname "$sa_bin")
+[ -d "$sa_dir/www" ] || { echo "::error::SimAdmin 包里缺 www/"; exit 1; }
+sudo mkdir -p "$OUT/opt/simadmin"
+sudo install -m 755 "$sa_bin" "$OUT/opt/simadmin/simadmin"
+sudo cp -a "$sa_dir/www" "$OUT/opt/simadmin/www"
+[ -f "$sa_dir/meta.json" ] && sudo install -m 644 "$sa_dir/meta.json" "$OUT/opt/simadmin/meta.json" || true
+# 架构自检（同上的 ELF e_machine 检查）
+chk_arch "$OUT/opt/simadmin/simadmin"
+echo "  ✓ SimAdmin（/opt/simadmin，端口 3000，默认不自启）"
 
 # ---- 4. overlay ----
 log "铺 overlay：common → distro → device"
@@ -329,17 +362,14 @@ done
 echo "  ✓ /usr/local/{bin,sbin} 脚本均可执行"
 
 # ---- 4.5 自写 Cockpit 插件存在性（必须在 overlay 之后）----
-# 这两页是 overlay 里的静态文件，不是 apt 包。少一个文件 → Cockpit 侧栏点进去
+# 这几页是 overlay 里的静态文件，不是 apt 包。少一个文件 → Cockpit 侧栏点进去
 # 是空白页，而构建本身不会报错，所以逐个断言。
-for f in manifest.json index.html app.js style.css; do
-    [ -f "$OUT/usr/share/cockpit/ports/$f" ] || { echo "::error::缺少端口插件文件 $f"; exit 1; }
+for p in ports docker temp wol; do
+    for f in manifest.json index.html app.js style.css; do
+        [ -f "$OUT/usr/share/cockpit/$p/$f" ] || { echo "::error::缺少 $p 插件文件 $f"; exit 1; }
+    done
 done
-echo "  ✓ 端口插件就位（/usr/share/cockpit/ports）"
-
-for f in manifest.json index.html app.js style.css; do
-    [ -f "$OUT/usr/share/cockpit/docker/$f" ] || { echo "::error::缺少 Docker 插件文件 $f"; exit 1; }
-done
-echo "  ✓ Docker 启停页就位（/usr/share/cockpit/docker）"
+echo "  ✓ 四个自写 Cockpit 页就位（ports / docker / temp / wol）"
 
 # overlay 完整性自检（两道，都是踩过坑才加的）：
 #  1) 不能有 CR。带 CR 的脚本会出现「反斜杠续行后跟 CR」→ `||` 跑到行首 → 语法错误；
@@ -440,7 +470,8 @@ systemctl enable hotspot-nat.service >/dev/null 2>&1 || true
 # 4G：ModemManager 管模组，rmtfs 提供基带文件服务（读 modemst/fsg 分区）。
 # 刷了屏蔽 modem 的 aboot 的机器上这些服务会空转，但不影响其它功能。
 # fn-knock：安全网关（反代 + 认证 + WAF + 隧道），管理面板 7991，业务入口 7999
-systemctl enable fn-knock.service >/dev/null 2>&1 || true
+# 按需求「默认不启动」：装好但不开机自启，用 `svc up fn-knock` 手动开。
+systemctl disable fn-knock.service >/dev/null 2>&1 || true
 # iptables 默认切到 legacy。实测在 6.18 内核上，nft 后端因为缺 nft_compat
 # 无法插入 MASQUERADE 规则（dockerd 直接起不来），legacy 走 ip_tables + xt_MASQUERADE
 # 一切正常。内核那边同时也补了 CONFIG_NFT_COMPAT，以后想切回 nft 也行。
@@ -453,7 +484,8 @@ fi
 # Docker：docker.io 只提供 dockerd，CLI 在单独的 docker-cli 包里；
 # Debian 13 的 docker-compose 就是 v2（2.26.1）
 systemctl enable docker.service >/dev/null 2>&1 || true
-# Cockpit：Debian 下是 socket 激活，监听 9090；启用 socket 即可，不用 enable service
+# Cockpit：Debian 下是 socket 激活；默认 9090 与 mihomo 的控制端口撞车，
+# 我们的 drop-in（cockpit.socket.d/10-port.conf）把它改到 90。
 systemctl enable cockpit.socket >/dev/null 2>&1 || true
 systemctl enable ModemManager.service >/dev/null 2>&1 || true
 systemctl enable rmtfs.service >/dev/null 2>&1 || true
@@ -498,14 +530,14 @@ chown -R fb:fb /srv/files
 chmod 775 /srv/files
 usermod -aG fb root 2>/dev/null || true
 
-# nginx：默认站点不要（它占 80），只留我们自己的三个站
+# nginx：默认站点不要（它占 80），只留 AriaNg / Typecho 两个站
 rm -f /etc/nginx/sites-enabled/default
-for s in typecho ariang metacubexd; do
+for s in typecho ariang; do
     ln -sf "/etc/nginx/sites-available/$s.conf" "/etc/nginx/sites-enabled/$s.conf"
 done
 nginx -t 2>&1 | grep -q "syntax is ok" || { echo "::error::nginx 配置有误"; nginx -t; exit 1; }
-# nginx 常开：AriaNg(6801) 和 metacubexd(9092) 都是它的静态页，关了页面就 404。
-# 它本身只占约 8MB，而且 svc 的端口表里三个服务都指向它。
+# nginx 常开：AriaNg(6801) 和 Typecho(8083) 都要它，它本身只占约 8MB。
+# metacubexd 不再走 nginx —— mihomo 的 external-ui 直接托管，挂在 9090/ui。
 systemctl enable nginx.service >/dev/null 2>&1 || true
 # php-fpm 只在 svc up typecho 时拉起来，平时不占内存
 systemctl disable php8.4-fpm.service >/dev/null 2>&1 || true
@@ -670,9 +702,19 @@ cat > /etc/motd <<MOTD
                连上后设备地址 192.168.101.1（与 USB 的 100 网段分开）
                想改连路由器：wifi-mode client 然后用 nmtui
 
-  Cockpit    : https://<设备IP>:9090（系统面板，root / 12345678）
+  Cockpit    : https://<设备IP>:90（系统面板，root / 12345678）
+               侧栏另有三页自写工具：端口、Docker、温度、网络唤醒
   DPanel     : dpanel up 然后 http://<设备IP>:8807（中文 Docker 面板）
-  fn-knock   : http://<设备IP>:7991（首次访问设置管理密码）
+
+  服务开关   : svc list          看全部（默认都不自启）
+               svc up simadmin    3000  SIM/eSIM/短信面板（中文）
+               svc up fn-knock    7991  安全网关
+               svc up mihomo      9090/ui  代理面板
+  fn-knock   : 默认不启动，用 svc up fn-knock 开
+
+  温度       : temp              各传感器摄氏度（Cockpit「温度」页同源）
+  网络唤醒   : wol add nas AA:BB:CC:DD:EE:FF   然后 wol nas
+  防火墙     : fw status         默认关闭；fw on 开（90 秒内 fw keep 确认）
 
   USB 模式   : usb-mode host   切主机（插 USB 网卡）
                usb-mode device 切回设备模式（默认，192.168.100.1）

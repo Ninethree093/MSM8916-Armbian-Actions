@@ -1,0 +1,22 @@
+# 可选防火墙（nftables）。默认**不启用**：没 enable 就是纯裸奔状态，
+# 和之前一样只有 Docker/热点留下的 NAT、FORWARD 规则。
+#
+# 想开：fw on（90 秒内 fw keep 确认，否则自动回滚）
+# 想关：fw off
+[Unit]
+Description=Optional nftables firewall (INPUT only)
+Documentation=file:///etc/nftables-fw.conf
+After=network-pre.target
+Wants=network-pre.target
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fw reload
+# 只删自己这张表，不用 `fw off` —— 后者会反过来调 systemctl，
+# 在「停止自己」的过程中调用 systemctl stop 自己容易打架。
+ExecStop=-/usr/sbin/nft delete table inet fw
+
+[Install]
+WantedBy=multi-user.target

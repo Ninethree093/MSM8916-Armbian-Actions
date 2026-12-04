@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>网络唤醒</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="../base1/cockpit.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>网络唤醒 (Wake-on-LAN)</h1>
+      <div class="tools">
+        <span id="summary" class="summary">读取中…</span>
+        <button id="refresh" type="button">刷新</button>
+      </div>
+    </header>
+
+    <p class="hint">
+      给局域网里支持 WOL 的电脑 / NAS 发魔术包。目标存在
+      <code>/etc/wol/targets.conf</code>，命令行用 <code>wol add nas AA:BB:CC:DD:EE:FF</code>。
+    </p>
+
+    <div class="add">
+      <input id="new-name" type="text" placeholder="名字，如 nas" autocomplete="off">
+      <input id="new-mac" type="text" placeholder="MAC，如 AA:BB:CC:DD:EE:FF" autocomplete="off">
+      <button id="add-btn" type="button">添加</button>
+    </div>
+
+    <table id="table">
+      <thead>
+        <tr>
+          <th>名字</th>
+          <th>MAC</th>
+          <th class="c-act">操作</th>
+        </tr>
+      </thead>
+      <tbody id="rows">
+        <tr><td colspan="3" class="empty">读取中…</td></tr>
+      </tbody>
+    </table>
+
+    <p id="msg" class="msg" hidden></p>
+    <p id="err" class="err" hidden></p>
+
+    <p class="note">
+      注意方向：这里是<strong>本机去叫醒别人</strong>。反过来做不到 ——
+      USB 取电的 dongle 一断电就停，网卡也没有待机供电。
+      目标机必须是有线网卡、且在 BIOS / 系统里开了 Wake-on-LAN。
+    </p>
+  </div>
+</body>
+</html>
