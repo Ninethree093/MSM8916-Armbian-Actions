@@ -240,7 +240,12 @@ wlan0 还给 NetworkManager）。
 **固件**：WCN3620 需要 Qualcomm 的二进制固件（`wcnss.*`），仓库里 `firmware/wcnss/`
 带了一份，来源和替换方法见该目录下的 README。其中
 `WCNSS_qcom_wlan_nv.bin` 是**每台设备专属的校准数据**，通用样本能开机但射频指标
-未必最优，建议用自己的 `persist` 分区里那份替换。
+未必最优，建议用自己的那份替换——它在你 9008 全分区备份的 **`23.persist.img`** 里
+（用 7z 打开，取 `WCNSS_qcom_wlan_nv.bin`，放到 `/lib/firmware/wlan/prima/`）。
+
+> 分区表里按 label 查**没有** `persist`（只有 `modemst1/2`、`fsg`、`fsc`），
+> 但全分区备份是按序号存的，`23.persist.img` 就是它——别因为 `by-partlabel`
+> 里找不到就以为拿不到校准数据。
 
 驱动链：`qcom_wcnss_pil` → `qcom_wcnss_ctrl` → `wcn36xx`，
 由 `/etc/modules-load.d/wcnss.conf` 按序加载（顺序不能乱，否则 `EPROBE_DEFER`）。
@@ -299,14 +304,22 @@ ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}="1"
 并启用对应服务，内核侧 `QCOM_Q6V5_MSS` / `BAM_DMUX` / `RMNET` / `QRTR` / `WWAN`
 本来就有。
 
-用 4G 还差一步：**基带固件是每台设备专属的，不能打包**。需要从自己设备的
-`modem` 分区（9008 全分区备份里的 `0.modem.fat`）取出 `image/` 下的文件，
-放到 `/lib/firmware/`。参考固件作者的教程也是这个流程。
+这是给**所有机型**的默认能力，不因为作者自用机没有 modem 就裁掉任何组件。
+
+用 4G 还差两步，都在**设备侧**，镜像改不动：
+
+1. **基带固件**（每台设备专属，不能随镜像分发）：从自己设备的 `modem` 分区
+   （9008 全分区备份里的 `0.modem.fat`）取出 `image/` 下的文件，放到
+   `/lib/firmware/` 后重启。参考固件作者的教程也是这个流程。
+2. **QPST 里的承载开关**：`Service Programming → UMTS System → Perf Service Domain`
+   要从 `PS Only` 改成 `CS and PS`。不改的话能上网，但收不到短信、打不了电话。
+   这一项存在 modem 固件里，属于设备侧一次性配置。
 
 > 如果你的机器刷的是社区改版 aboot（屏蔽 modem 换内存，舍弃插卡），
 > 那 4G 本来就用不了 —— 这是那个 aboot 的取舍，和本镜像无关。
 > 本仓库作者自用机就是这种情况：`/dev/wwan*` 不存在、`remoteproc` 只有 WCNSS，
 > 但 **WiFi 走的是另一个协处理器，完全不受影响**。
+> **注意这是自用机的个例，不是项目的定位——镜像侧始终保留完整的 4G 组件。**
 
 ## 预装软件：fn-knock
 

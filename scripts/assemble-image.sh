@@ -178,9 +178,13 @@ Windows 不会自动给 RNDIS 装驱动，设备管理器里会看到一个带�
 装完拔插一次，电脑上就会出现网卡，DHCP 自动分配 192.168.100.x。
 同一台电脑只需做一次，换固件也不用重做。
 
-不想用热点的话：
-     nmcli con down wifi     # 关热点
-     nmcli con up wifi       # 再开
+不想用热点的话（把 wlan0 还给 NetworkManager，之后可以连路由器）：
+     wifi-mode client        # 关热点
+     wifi-mode ap            # 想开回来
+
+注意：热点是 hostapd 直接起的，不归 NetworkManager 管。
+      `nmcli con down WIFI` 这类写法在本镜像里**无效**——那是参照固件
+      （热点是一个 NM 连接）的做法，别照抄。
 
 预装软件：DPanel Lite（中文 Docker 面板）
 ------------------------------------------------
