@@ -480,6 +480,17 @@ rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || tru
 } > /etc/apt/sources.list
 echo "  apt 源：$MIRROR（${SUITE}${BACKPORTS:+ / -updates / -security / -backports}）"
 
+# 源写完必须真跑一次 apt-get update。光看字符串没意义：变量空掉时那一行
+# 变成 "deb   main contrib ..."，人眼一滑就过去了，apt 却直接报 URI parse。
+# 这一跑就是 20 秒，换来的是「设备上装不了任何软件」这类事故不会出厂。
+if ! apt-get update -qq 2>/tmp/apt.err; then
+    echo "::error::apt-get update 失败，/etc/apt/sources.list 内容如下："
+    sed 's/^/    /' /etc/apt/sources.list
+    tail -5 /tmp/apt.err | sed 's/^/    /'
+    exit 1
+fi
+echo "  ✓ apt 源可用（$(ls /var/lib/apt/lists/*_Packages 2>/dev/null | wc -l) 个 Packages 索引）"
+
 # 关掉 Translation-* 索引。实测 apt update 要下 6.4MB 的 Translation-en，
 # 在 A53 上还要花 4 秒 CPU 解压，纯浪费 —— 关掉后 apt update 从 30s 降到 22s。
 # 注意文件名必须以 .conf 结尾，apt.conf.d 只读 *.conf（这条踩过）。
@@ -545,7 +556,13 @@ printf '# <file system>  <mount point>  <type>  <options>  <dump>  <pass>\n' > /
 CHROOT
 
 sudo cp /tmp/setup-chroot.sh "$OUT/tmp/setup-chroot.sh"
-sudo chroot "$OUT" /bin/bash -c "BOARD='$BOARD' KREL='$KREL' bash /tmp/setup-chroot.sh"
+# 注意：这些变量必须显式传进去。chroot 里是另一个 shell 环境，宿主侧的
+# DISTRO / SUITE / MIRROR 不会自动可见 —— 漏传的后果是 sources.list 变成
+# "deb   main ..."（主机名和 suite 都是空），apt 直接 "URI parse" 报错，
+# 而构建照样全绿。#12/#13 就是这么发出去的：设备上装不了任何软件、
+# /etc/issue 变成 "MSM8916  (Ninethree)"、IMAGE_ID="msm8916-"。
+sudo chroot "$OUT" /bin/bash -c \
+  "BOARD='$BOARD' KREL='$KREL' DISTRO='$DISTRO' SUITE='$SUITE' MIRROR='$MIRROR' bash /tmp/setup-chroot.sh"
 sudo rm -f "$OUT/tmp/setup-chroot.sh"
 
 # initramfs 不是可选项：root=UUID= 这种写法内核不认
