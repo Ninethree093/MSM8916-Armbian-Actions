@@ -23,7 +23,7 @@
 - **USB 主机模式**：接 USB 网卡当有线网关，实测 100 Mbps 链路
 - **WiFi 热点** `MSM8916-Ninethree`，ping 网关 6 ms，客户端能正常上网（NAT 已配）
 - **Docker 26.1.5** + 三个国内镜像加速，`docker pull` 不再卡
-- **Cockpit**（90，中文端口 / Docker / 温度 / 网络唤醒 四页）+ **DPanel**（8807，中文容器面板）
+- **Cockpit**（90，中文应用 / 文件搜索 / 端口 / Docker / 温度 / 网络唤醒 六页）+ **DPanel**（8807，中文容器面板）
 - 软件源走华为云，实测比默认源快 26 倍，且补上了 `trixie-security`
 - 4G 待验证：镜像里带了 ModemManager / rmtfs / libqmi，但本机 aboot 屏蔽了 modem
 
@@ -393,17 +393,20 @@ docker run --rm --memory 128m alpine uname -m   # 应该输出 aarch64
 | **`cockpit-files`** | **文件浏览器**（上传/下载/在线编辑），来自 **trixie-backports** | ✅ |
 | `cockpit-sosreport` | 生成诊断包（排障时把日志打包发出来） | ✅ |
 
-侧栏还有两项自写/社区插件：
+侧栏另有六个自写页：
 
-| 菜单项 | 来源 | 作用 |
-| --- | --- | --- |
-| **端口** | **本项目自带** | 列出所有监听端口，HTTP 类可直接点开；标注是否仅本机、属于哪个 Docker 容器 |
-| **Docker** | **本项目自带** | Docker 守护进程的启动 / 停止 / 重启 + 状态与占用 |
-| **温度** | **本项目自带** | CPU 0/1、CPU 2/3、GPU、4G、摄像头、PM8916 六路传感器，5 秒刷新，60/75°C 分级变色 |
-| **网络唤醒** | **本项目自带** | 目标列表 + 一键发 WOL 魔术包，可增删目标（写 `/etc/wol/targets.conf`） |
+| 菜单项 | 作用 |
+| --- | --- |
+| **应用** | 预装服务的开关台：启动 / 停止 / 重启 / 打开 / 看日志，并列出每个应用的程序、配置、数据目录。数据源是 `svc json`，**往 `svc` 的表里加一行，这页自动多一个应用** |
+| **文件搜索** | 全盘按文件名搜（`cockpit-files` 只能搜当前目录）。默认走 `plocate` 索引，可勾「实时扫描」走 `find` |
+| **端口** | 所有监听端口与占用进程，标注是否仅本机、属于哪个容器。**只列不跳转** —— 同端口可能 http/https、面板可能挂在 `/ui`，猜的链接经常打不开 |
+| **Docker** | Docker 守护进程的启动 / 停止 / 重启 + 状态与占用 |
+| **温度** | CPU 0/1、CPU 2/3、GPU、4G、摄像头、PM8916 六路传感器，5 秒刷新，60/75°C 分级变色 |
+| **网络唤醒** | 目标列表 + 一键发 WOL 魔术包，可增删目标（写 `/etc/wol/targets.conf`） |
 
-四个都是自写的，各四个文件、纯前端零依赖零内存。温度页调 `temp`、
-唤醒页调 `wol`，和命令行同一套逻辑 —— 页面出问题在终端能原样复现。
+六个都是自写的，各四个文件、纯前端零依赖零内存。页面和命令行是同一套逻辑
+（应用页调 `svc`、温度页调 `temp`、搜索页调 `fsearch`、唤醒页调 `wol`），
+页面出问题在终端能原样复现。
 
 **为什么去掉了社区那个 Docker Manager**（`cockpit-dockermanager`）：
 它只做容器管理、界面纯英文，而「把 Docker 停掉省内存」这个高频操作它反而
@@ -479,15 +482,26 @@ dpanel down       # 停止
 ## 预装服务：`svc` 一键开关
 
 镜像里预装了 12 个常用服务，但**默认全部不启动**——464MB 内存全开会爆，
-所以约定是「装好、要用再开」。fn-knock 以前是开机自启的，现在也归到这里。
+所以约定是「装好、要用再开」。
+
+**「开过就记住」**：`svc up` 在启动的同时 `systemctl enable`，所以断电重启后
+它**仍然是启动状态**；`svc down` 会 `disable`。既不会每次重启都要手动拉一遍，
+也不会因为装了一堆服务就把内存吃满 —— 状态完全由你自己的开关决定。
 
 ```sh
-svc list              # 全部服务：状态 / 端口 / 说明
-svc up qbittorrent    # 启动（简写 svc up qb 也行）
-svc down qbittorrent
+svc list              # 全部服务：状态 / 自启 / 端口 / 说明
+svc up qbittorrent    # 启动 + 设为开机自启（简写 svc up qb 也行）
+svc down qbittorrent  # 停止 + 取消自启
+svc where dufs        # 程序 / 配置 / 数据 的实际路径
 svc open filebrowser  # 只打印访问地址和初始账号
 svc logs mihomo       # 跟日志
 ```
+
+> 唯一例外：`typecho` 由 nginx（常开）+ php-fpm 两个单元组成，`svc up/down` 只动
+> **php-fpm**，不会停 nginx（AriaNg 6801 还挂在上面）。
+>
+> 实现方式：给这 8 个单元补了 `[Install] WantedBy=multi-user.target`，
+> 之前它们"刻意没有 `[Install]`"是为了物理上禁止自启 —— 现在改成由 `svc` 决定。
 
 | 服务 | 地址 | 说明 |
 | --- | --- | --- |
@@ -519,6 +533,31 @@ mihomo 这两个坑是实测出来的，改了配置记得别再踩：
   会去 GitHub 拉；设备自己还没代理时这一步必然超时，整个配置校验失败、服务起不来。
   等节点填好、确认能连 GitHub 之后再把这行加回去。
 php-fpm 只在 `svc up typecho` 时拉起。
+
+### 外接存储：插上自动挂
+
+udev 规则 `61-automount.rules` + 模板单元 `automount@.service`，插 U 盘 / 移动硬盘 /
+SD 卡后自动挂载，拔掉自动卸载（`BindsTo` 触发），**不需要手动 mount**：
+
+| 挂载点 | 用途 |
+| --- | --- |
+| `/media/<卷标>` | 系统路径，Cockpit「存储」页可见 |
+| `/srv/files/usb-<卷标>` | bind 副本，dufs / Samba / FileBrowser 直接能访问 |
+
+支持 vfat / exfat / NTFS / ext4 / xfs / btrfs / f2fs / iso9660：
+
+- vfat / exfat / NTFS 挂载即 `umask=000`，任何用户可读写、中文名正常
+- **exfat 与 NTFS 走用户态驱动**（`exfat-fuse` / `ntfs-3g`）—— 本机内核只编了
+  ext4 / vfat / f2fs，`-t exfat` 会直接报 `unknown filesystem type`
+- 断开过的 ext4 盘（`checksum invalid / no journal found`）退到**只读 + 不加载
+  journal**，日志里写明"以只读方式挂载"，至少能救数据
+- 只认 **USB 总线存储**和 **mmcblk1（SD 卡槽）**，板载 eMMC（`mmcblk0`，rootfs 在
+  `mmcblk0p14`）永远不碰
+
+```sh
+ls /media/                     # 看挂上了什么
+journalctl -t automount -n 20  # 挂载/卸载日志
+```
 
 ### 不在 `svc` 里的三条命令
 
@@ -966,7 +1005,7 @@ rootfs 分区完全不动，你的数据、装的服务、配置全在。这是�
 | zram swap | ✅ | `231 MB`（约为内存一半） |
 | Docker | ✅ | `26.1.5+dfsg1`，`docker.service` active，overlay2 |
 | Docker 镜像加速 | ✅ | `daemon.json` 预置三个国内 mirror，`docker pull` 不再超时 |
-| Cockpit | ✅ | 90 可登录，含**端口 / Docker / 温度 / 网络唤醒**四页自写插件 |
+| Cockpit | ✅ | 90 可登录，含**应用 / 文件搜索 / 端口 / Docker / 温度 / 网络唤醒**六页自写插件 |
 | DPanel | ✅ | 8807 可打开，能从 Docker 页一键启停、看流式日志 |
 | 温度传感器 | ✅ | `temp` 读出 6 路，空载 CPU 53°C / PM8916 47°C |
 | 网络唤醒 | 🔧 | `wol` + Cockpit 页已就绪；需局域网里有支持 WOL 的目标机才能实测 |

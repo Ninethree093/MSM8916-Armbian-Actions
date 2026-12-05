@@ -1,0 +1,60 @@
+#!/bin/sh
+# fsearch —— 全盘文件名搜索（Cockpit「文件搜索」页与命令行共用）
+#
+# Cockpit 自带的文件浏览器（cockpit-files）搜索只作用于**当前目录**，
+# 想找「这个文件到底在哪」基本没戏。这里用 plocate 索引做全盘搜索，
+# 索引没建好时回退到现场 find。
+#
+#   fsearch 关键字            优先走 plocate 索引（快，秒回）
+#   fsearch -f 关键字         强制现场 find（能搜到刚建的文件，慢一些）
+#   fsearch -f 关键字 /srv    指定起始目录
+#
+# 环境变量 FSEARCH_LIMIT 控制最多返回多少条（默认 500）。
+set -u
+
+# plocate 的 -i（忽略大小写）在 C locale 下会把中文当成非法多字节序列，
+# 直接报 "Invalid or incomplete multibyte character" 并且什么都不返回。
+# Cockpit 拉起的进程 locale 就是 C，所以这里必须强制 UTF-8。
+LC_ALL=C.UTF-8
+export LC_ALL
+
+MODE=auto
+LIMIT=${FSEARCH_LIMIT:-500}
+
+case "${1:-}" in
+    -f | --find | --live) MODE=find; shift ;;
+    -h | --help)
+        sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+    "") echo "用法: fsearch [-f] <关键字> [起始目录]" >&2; exit 2 ;;
+esac
+
+KW=${1:-}
+ROOT=${2:-/}
+[ -n "$KW" ] || { echo "用法: fsearch [-f] <关键字> [起始目录]" >&2; exit 2; }
+
+# 索引模式：数据库存在就用（结果最多滞后一天，timer 每天跑一次）。
+# 索引里查不到时**不直接返回空** —— 可能是刚建的文件，落到下面的 find 兜底，
+# 慢一点但保证「搜得到」。
+if [ "$MODE" = "auto" ] && command -v plocate >/dev/null 2>&1 && [ -s /var/lib/plocate/plocate.db ]; then
+    out=$(plocate -i -l "$LIMIT" -- "$KW" 2>/dev/null || true)
+    if [ -n "$out" ]; then
+        printf '%s\n' "$out"
+        exit 0
+    fi
+fi
+
+# 现场找：只在本分区（-xdev），排除伪文件系统，避免遍历 /proc 卡死
+find "$ROOT" -xdev \
+    \( -path /proc -o -path /sys -o -path /dev -o -path /run \
+       -o -path /var/lib/plocate -o -path /var/cache \) -prune -o \
+    -iname "*$KW*" -print 2>/dev/null | head -n "$LIMIT"
+
+# 再顺手搜一遍已挂载的外接盘（-xdev 把它们挡掉了）。
+# 只扫真的挂载点，/media 下空目录直接跳过。
+for d in /media/*/; do
+    [ -d "$d" ] || continue
+    mountpoint -q "$d" 2>/dev/null || continue
+    find "$d" -iname "*$KW*" -print 2>/dev/null | head -n "$LIMIT"
+done

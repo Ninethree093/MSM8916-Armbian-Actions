@@ -1,4 +1,8 @@
-// 端口页 —— 列出监听端口，HTTP 类端口可点开
+// 端口页 —— 只读列出监听端口，不再提供"打开服务"的跳转
+//
+// 为什么去掉跳转：同一个端口可能是 http 也可能是 https，还可能是某个需要
+// 路径前缀的面板（/ui、/admin），猜出来的链接点进去经常是 400/404 或者
+// 证书错误，比不给链接更让人困惑。要开服务请到「应用」页。
 //
 // 数据来源三条命令（都通过 cockpit.spawn 直接 exec，不经 shell）：
 //   ss -Htlnp   静态 TCP 监听
@@ -11,39 +15,39 @@
 (function () {
   "use strict";
 
-  // 端口 → 已知服务。/  开头表示"可能是 HTTP"，可以做链接。
+  // 端口 → 已知服务名（只用于"用途"列，不生成任何链接）
   var KNOWN = {
-    22:    { name: "SSH",              web: false },
-    53:    { name: "DNS",              web: false },
-    67:    { name: "DHCP",             web: false },
-    80:    { name: "HTTP",             web: true  },
-    90:    { name: "Cockpit",           web: true  },
-    111:   { name: "rpcbind",          web: false },
-    443:   { name: "HTTPS",            web: true  },
-    1883:  { name: "MQTT",             web: false },
-    2049:  { name: "NFS",              web: false },
-    2375:  { name: "Docker API",       web: false },
-    2376:  { name: "Docker API (TLS)", web: false },
-    3000:  { name: "SimAdmin",         web: true  },
-    5000:  { name: "Flask/常见 Web",   web: true  },
-    5001:  { name: "Dockge",           web: true  },
-    5432:  { name: "PostgreSQL",       web: false },
-    6379:  { name: "Redis",            web: false },
-    7991:  { name: "fn-knock",         web: true  },
-    8000:  { name: "常见 Web",         web: true  },
-    8080:  { name: "常见 Web",         web: true  },
-    8081:  { name: "常见 Web",         web: true  },
-    8443:  { name: "HTTPS 备用",       web: true  },
-    8807:  { name: "DPanel",           web: true  },
-    8888:  { name: "常见 Web",         web: true  },
-    9000:  { name: "常见 Web",         web: true  },
-    9090:  { name: "mihomo 控制/面板",  web: true  },
-    9091:  { name: "常见 Web",         web: true  },
-    27017: { name: "MongoDB",          web: false }
+    22:    "SSH",
+    53:    "DNS",
+    67:    "DHCP",
+    80:    "HTTP",
+    90:    "Cockpit",
+    111:   "rpcbind",
+    443:   "HTTPS",
+    1883:  "MQTT",
+    2049:  "NFS",
+    2375:  "Docker API",
+    2376:  "Docker API (TLS)",
+    3000:  "SimAdmin",
+    5000:  "常见 Web",
+    5001:  "Dockge",
+    5432:  "PostgreSQL",
+    6379:  "Redis",
+    7991:  "fn-knock",
+    8000:  "常见 Web",
+    8080:  "常见 Web",
+    8081:  "FileBrowser",
+    8082:  "qBittorrent",
+    8083:  "Typecho",
+    8384:  "Syncthing",
+    8443:  "HTTPS 备用",
+    8807:  "DPanel",
+    8888:  "常见 Web",
+    9000:  "常见 Web",
+    9090:  "mihomo 控制/面板",
+    9091:  "常见 Web",
+    27017: "MongoDB"
   };
-
-  // 这些端口默认走 https
-  var TLS_PORTS = { 443: 1, 8443: 1, 90: 1, 2376: 1 };
 
   var tbody = document.getElementById("rows");
   var summary = document.getElementById("summary");
@@ -120,45 +124,30 @@
     return map;
   }
 
-  function buildRow(r, dockerMap, hostname) {
-    var known = KNOWN[r.port] || null;
+  function buildRow(r, dockerMap) {
+    var known = KNOWN[r.port] || "";
     var loop = isLoopback(r.host);
     var container = dockerMap[String(r.port)] || "";
-    var web = known && known.web && !loop;
 
-    var scheme = TLS_PORTS[r.port] ? "https" : "http";
-    var url = scheme + "://" + hostname + ":" + r.port + "/";
-
-    var portCell = web
-      ? '<a class="port" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + r.port + "</a>"
-      : '<span class="port">' + r.port + "</span>";
-
-    var nameCell = known ? esc(known.name) : "";
+    var nameCell = esc(known);
     if (container) {
-      nameCell += ' <span class="tag">容器 ' + esc(container) + "</span>";
+      nameCell += (nameCell ? " " : "") + '<span class="tag">容器 ' + esc(container) + "</span>";
     }
     if (loop) {
       nameCell += ' <span class="tag">仅本机</span>';
     }
 
-    var act = web
-      ? '<a class="port" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">打开</a>'
-      : (loop
-          ? '<span class="addr">本机可访问</span>'
-          : '<button class="copy" data-addr="' + esc(r.addr) + '" type="button">复制地址</button>');
-
     return "<tr>" +
-      "<td>" + portCell + "</td>" +
+      '<td><span class="port">' + r.port + "</span></td>" +
       '<td class="c-proto">' + r.proto + "</td>" +
       '<td class="addr">' + esc(r.addr) + "</td>" +
       '<td class="proc">' + esc(r.proc || "—") + "</td>" +
       '<td class="name">' + nameCell + "</td>" +
-      '<td class="c-act">' + act + "</td>" +
+      '<td class="c-act"><button class="copy" data-addr="' + esc(r.addr) + '" type="button">复制地址</button></td>' +
       "</tr>";
   }
 
   function render(tcp, udp, dockerOut) {
-    var hostname = window.location.hostname;
     var dockerMap = parseDocker(dockerOut);
     var rows = parseSS(tcp, "TCP").concat(parseSS(udp, "UDP"));
 
@@ -184,7 +173,7 @@
       tbody.innerHTML = '<tr><td colspan="6" class="empty">没有监听端口</td></tr>';
     } else {
       tbody.innerHTML = list.map(function (r) {
-        return buildRow(r, dockerMap, hostname);
+        return buildRow(r, dockerMap);
       }).join("");
     }
 

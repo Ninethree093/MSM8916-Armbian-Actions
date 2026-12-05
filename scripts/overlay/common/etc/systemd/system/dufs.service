@@ -4,8 +4,9 @@
 # 都能直接挂 WebDAV，比 Samba 省事。界面是英文的（上游没有 i18n），
 # 但只有一个文件列表，不需要翻译。
 #
-# 没有 [Install] 段：故意让它不能被 enable，避免不小心开机自启。
-# 用 `svc up dufs` 开。账号密码写死在下面（admin / 12345678），记得改。
+# 有 [Install]：`svc up dufs` 会顺带 enable，断电重启后仍启动；
+# `svc down dufs` 取消。构建时不 enable，所以默认关。
+# 账号密码写死在下面（admin / 12345678），记得改。
 [Unit]
 Description=dufs file server (HTTP + WebDAV) on 5050
 Documentation=https://github.com/sigoden/dufs
@@ -16,3 +17,6 @@ Type=simple
 ExecStart=/opt/dufs/dufs /srv/files --bind 0.0.0.0 --port 5050 --auth admin:12345678@/:rw --enable-cors --allow-upload --allow-delete --allow-search
 Restart=on-failure
 RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

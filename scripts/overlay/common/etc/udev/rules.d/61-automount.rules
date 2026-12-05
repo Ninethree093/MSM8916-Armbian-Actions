@@ -1,0 +1,12 @@
+# 插入自动挂载：USB 存储（U 盘 / 移动硬盘 / 读卡器）与 SD 卡槽
+#
+# 三条规则，都只对「已经识别出文件系统」的设备生效：
+#   1) USB 上的分区（最常见：U 盘、移动硬盘、USB 读卡器里的卡）
+#   2) SD 卡槽 mmcblk1（mmcblk0 是板载 eMMC/rootfs，绝不能自动挂）
+#   3) 没有分区表、直接在整盘上做的文件系统
+#
+# systemd 侧靠 SYSTEMD_WANTS 拉起 automount@<dev>.service，
+# 挂载点与卸载逻辑都在 /usr/local/sbin/automount 里。
+ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_FS_TYPE}!="", ENV{ID_BUS}=="usb", TAG+="systemd", ENV{SYSTEMD_WANTS}+="automount@%k.service"
+ACTION=="add", SUBSYSTEM=="block", KERNEL=="mmcblk1p*", ENV{ID_FS_TYPE}!="", TAG+="systemd", ENV{SYSTEMD_WANTS}+="automount@%k.service"
+ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ENV{ID_FS_TYPE}!="", ENV{ID_BUS}=="usb", TAG+="systemd", ENV{SYSTEMD_WANTS}+="automount@%k.service"

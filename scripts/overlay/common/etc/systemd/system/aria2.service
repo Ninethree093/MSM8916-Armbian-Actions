@@ -2,7 +2,8 @@
 #
 # 本体没有界面，AriaNg 是纯静态页（/opt/ariang，由 nginx 在 6801 提供），
 # 浏览器里填 RPC 地址 http://<设备IP>:6800/jsonrpc + 下面这个密钥即可。
-# 没有 [Install]：默认不自启，`svc up aria2` 开。
+# 有 [Install]：`svc up aria2` 会顺带 enable，断电重启后仍启动；
+# `svc down aria2` 会 disable 掉。镜像构建时不 enable，所以默认仍是关的。
 [Unit]
 Description=aria2 download daemon (RPC on 6800)
 Documentation=https://aria2.github.io/manual/en/html/
@@ -13,3 +14,6 @@ Type=simple
 ExecStart=/usr/bin/aria2c --conf-path=/etc/aria2/aria2.conf
 Restart=on-failure
 RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

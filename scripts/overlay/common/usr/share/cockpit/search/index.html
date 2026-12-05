@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文件搜索</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="../base1/cockpit.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>文件搜索</h1>
+      <div class="tools">
+        <span id="summary" class="summary"></span>
+      </div>
+    </header>
+
+    <p class="hint">
+      Cockpit 自带的文件浏览器只能搜<strong>当前目录</strong>，这页是<strong>全盘</strong>
+      按文件名搜索。默认走 plocate 索引（秒回，索引每天自动更新一次）；刚创建的文件
+      搜不到时勾上「实时扫描」。
+    </p>
+
+    <form id="form" class="bar" autocomplete="off">
+      <input id="kw" type="text" placeholder="文件名包含…（不区分大小写，支持中文）" autofocus>
+      <label class="chk"><input id="live" type="checkbox"> 实时扫描</label>
+      <button id="go" type="submit" class="btn primary">搜索</button>
+      <button id="clear" type="button" class="btn ghost">清空</button>
+    </form>
+
+    <div id="meta" class="meta" hidden></div>
+    <ul id="list" class="list"></ul>
+    <p id="err" class="err" hidden></p>
+  </div>
+</body>
+</html>

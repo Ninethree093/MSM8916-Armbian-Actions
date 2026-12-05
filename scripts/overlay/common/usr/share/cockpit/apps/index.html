@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>应用</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="../base1/cockpit.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>应用</h1>
+      <div class="tools">
+        <span id="summary" class="summary">读取中…</span>
+        <button id="refresh" type="button">刷新</button>
+      </div>
+    </header>
+
+    <p class="hint">
+      启动、停止、重启镜像里预装的服务。<strong>点「启动」会同时设为开机自启</strong>，
+      断电重启后仍会自己起来；点「停止」会取消自启。每个应用的程序、配置、数据目录
+      都列在「位置」里，改配置直接按路径找。
+    </p>
+
+    <p id="mem" class="mem" hidden></p>
+
+    <table id="table">
+      <thead>
+        <tr>
+          <th class="c-name">应用</th>
+          <th class="c-state">状态</th>
+          <th class="c-boot">自启</th>
+          <th class="c-port">端口</th>
+          <th>位置</th>
+          <th class="c-act">操作</th>
+        </tr>
+      </thead>
+      <tbody id="rows">
+        <tr><td colspan="6" class="empty">读取中…</td></tr>
+      </tbody>
+    </table>
+
+    <p id="err" class="err" hidden></p>
+  </div>
+
+  <div id="logbox" class="logbox" hidden>
+    <div class="log-inner">
+      <div class="log-head">
+        <strong id="log-title">日志</strong>
+        <span class="spacer"></span>
+        <button id="log-refresh" type="button">刷新</button>
+        <button id="log-close" type="button">关闭</button>
+      </div>
+      <pre id="log-body">读取中…</pre>
+    </div>
+  </div>
+</body>
+</html>

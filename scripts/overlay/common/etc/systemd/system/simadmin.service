@@ -1,8 +1,9 @@
 # SimAdmin —— SIM/eSIM 卡管理、蜂窝网络、短信、DDNS、系统状态（中文面板，3000）
 #
 # 上游为 3899/SimAdmin（GPL-3.0，Rust + 静态 musl 二进制），官方安装脚本会把它
-# 挂成开机自启。这里按需求改成「装好、默认不启动」，要用时 `svc up simadmin`。
-# 所以本单元刻意**没有 [Install] 段** —— 物理上 enable 不成立，不会被顺手打开。
+# 默认不启动（构建时不 enable），要用时 `svc up simadmin`。
+# [Install] 是有的：`svc up` 会顺带 enable，断电重启后仍是启动状态；
+# `svc down` 会 disable。这样「开过的就记住」，不用每次重启手动拉。
 #
 # 依赖：ModemManager（读卡/搜网）、NetworkManager（拨号）、qmicli/mbimcli（兜底）。
 # 本机 aboot 屏蔽了 modem，起来也只能看到系统状态页；换未屏蔽的机器才用得上蜂窝功能。
@@ -23,3 +24,6 @@ Environment=DBUS_SYSTEM_BUS_ADDRESS=unix:path=/var/run/dbus/system_bus_socket
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=simadmin
+
+[Install]
+WantedBy=multi-user.target

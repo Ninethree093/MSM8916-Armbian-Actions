@@ -1,0 +1,203 @@
+/* 应用页 —— 用中性色 + 半透明边框，亮/暗主题都能看 */
+
+:root {
+  --bd: rgba(128, 128, 128, .32);
+  --muted: rgba(128, 128, 128, .95);
+  --hover: rgba(128, 128, 128, .09);
+  --on: #2e7d32;
+  --onbg: rgba(46, 125, 50, .12);
+  --off: #8a8a8a;
+  --offbg: rgba(138, 138, 138, .12);
+  --boot: #1565c0;
+  --bootbg: rgba(21, 101, 192, .12);
+  --danger: #c62828;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: system-ui, -apple-system, "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+}
+
+.wrap { padding: 18px 22px 40px; max-width: 1180px; }
+
+header {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+h1 { font-size: 22px; margin: 0; font-weight: 500; }
+
+.tools { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+
+.summary { color: var(--muted); font-size: 13px; }
+
+button, .btn {
+  font: inherit;
+  padding: 3px 9px;
+  border: 1px solid var(--bd);
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+  line-height: 1.5;
+}
+
+button:hover, .btn:hover { background: var(--hover); }
+
+.btn.primary { border-color: var(--on); color: var(--on); }
+.btn.danger { border-color: var(--danger); color: var(--danger); }
+.btn.ghost { border-color: transparent; color: var(--muted); }
+.btn.ghost:hover { border-color: var(--bd); color: inherit; }
+
+.hint {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0 0 12px;
+}
+
+.mem {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0 0 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--bd);
+  border-radius: 3px;
+}
+
+table { width: 100%; border-collapse: collapse; }
+
+th, td {
+  text-align: left;
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--bd);
+  vertical-align: top;
+}
+
+th { font-weight: 500; color: var(--muted); font-size: 13px; white-space: nowrap; }
+
+.c-name { width: 20%; min-width: 180px; }
+.c-state, .c-boot { width: 8%; white-space: nowrap; }
+.c-port { width: 6%; }
+.c-act { width: 26%; min-width: 250px; white-space: nowrap; }
+
+.c-act .btn, .c-act button { margin: 0 4px 4px 0; }
+
+.empty { color: var(--muted); text-align: center; padding: 28px; }
+
+.sub { color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.4; }
+.unit { color: var(--muted); font-size: 11px; margin-top: 3px; font-family: ui-monospace, monospace; }
+.muted { color: var(--muted); }
+
+.badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 9px;
+  font-size: 12px;
+  whitespace: nowrap;
+}
+
+.badge.on { color: var(--on); background: var(--onbg); }
+.badge.off { color: var(--off); background: var(--offbg); }
+.badge.boot { color: var(--boot); background: var(--bootbg); }
+
+.port { font-family: ui-monospace, monospace; }
+
+.paths { display: flex; flex-direction: column; gap: 3px; }
+
+.prow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.plabel {
+  flex: 0 0 30px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.prow code {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-family: ui-monospace, monospace;
+}
+
+button.mini {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  font-size: 11px;
+  border-color: transparent;
+  color: var(--muted);
+}
+button.mini:hover { border-color: var(--bd); color: inherit; }
+
+.err {
+  margin-top: 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--danger);
+  border-radius: 3px;
+  color: var(--danger);
+  font-size: 13px;
+}
+
+/* 日志弹层 */
+.logbox {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, .45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 1000;
+}
+
+.logbox[hidden] { display: none; }
+
+.log-inner {
+  width: min(920px, 100%);
+  max-height: 78vh;
+  display: flex;
+  flex-direction: column;
+  background: Canvas;
+  color: CanvasText;
+  border: 1px solid var(--bd);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.log-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--bd);
+}
+
+.spacer { flex: 1 1 auto; }
+
+#log-body {
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  font-family: ui-monospace, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

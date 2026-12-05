@@ -1,0 +1,167 @@
+#!/bin/sh
+# automount —— 插上自动挂，拔掉自动卸
+#
+# 由 udev 规则 61-automount.rules 触发，走模板单元 automount@<dev>.service：
+#   automount add /dev/sdb1   挂到 /media/<标签>，再 bind 一份到 /srv/files/usb-<标签>
+#   automount del /dev/sdb1   反向卸载（设备已经拔走时容忍失败）
+#
+# 支持 vfat / exfat / ntfs / ext2-4 / xfs / btrfs / f2fs / iso9660。
+# 注意：本机内核只编了 ext4 / vfat / f2fs，**没有 exfat、ntfs3 模块**，
+# 所以 exfat 与 ntfs 走用户态驱动（exfat-fuse / ntfs-3g），靠 mount 的类型探测。
+set -u
+
+ACTION=${1:-}
+DEV=${2:-}
+BASE=/media
+SHARE=/srv/files
+TAG=automount
+
+die() { echo "$*" >&2; exit 1; }
+
+[ -n "$ACTION" ] && [ -n "$DEV" ] || die "用法: automount add|del /dev/sdX1"
+
+# 设备当前的挂载点，没挂就输出空
+mounted_at() {
+    awk -v d="$1" '$1==d {print $2; exit}' /proc/mounts 2>/dev/null
+}
+
+# 标签 → 目录名。没有标签就用 UUID 前 8 位，再没有就用设备名。
+dev_name() {
+    lbl=$(blkid -s LABEL -o value "$1" 2>/dev/null || true)
+    if [ -z "$lbl" ]; then
+        u=$(blkid -s UUID -o value "$1" 2>/dev/null || true)
+        lbl=${u%%-*}
+    fi
+    [ -n "$lbl" ] || lbl=$(basename "$1")
+    # 只清掉路径分隔符和空白，中文/emoji 都保留
+    printf '%s' "$lbl" | tr ' ' '_' | sed 's#[/\\]#_#g'
+}
+
+do_add() {
+    [ -b "$DEV" ] || die "$DEV 不存在（可能刚被拔走）"
+
+    fs=$(blkid -s TYPE -o value "$DEV" 2>/dev/null || true)
+    [ -n "$fs" ] || { logger -t "$TAG" "跳过 $DEV：没识别出文件系统"; exit 0; }
+
+    cur=$(mounted_at "$DEV")
+    [ -n "$cur" ] && { logger -t "$TAG" "$DEV 已在 $cur"; exit 0; }
+
+    name=$(dev_name "$DEV")
+    mnt="$BASE/$name"
+    i=1
+    while [ -e "$mnt" ]; do
+        i=$((i + 1))
+        [ "$i" -le 20 ] || die "挂载点冲突太多：$name"
+        mnt="$BASE/$name-$i"
+    done
+    mkdir -p "$mnt" || die "建不了 $mnt"
+
+    # 挂载选项：用户态驱动能把所有文件都给成 777，内核 fs 只能靠挂完 chmod
+    opts=""
+    drv=""
+    case "$fs" in
+        vfat | msdos) opts="umask=000,utf8=1,flush" ;;
+        exfat)
+            # 内核没有 exfat 模块，`-t exfat` 会直接 "unknown filesystem type"；
+            # 必须显式指定用户态驱动 exfat-fuse（它会通过 FUSE 起个进程）。
+            if command -v mount.exfat-fuse >/dev/null 2>&1; then
+                drv="-t exfat-fuse"
+                opts="umask=000"
+            fi
+            ;;
+        ntfs)
+            if command -v mount.ntfs-3g >/dev/null 2>&1; then
+                drv="-t ntfs-3g"
+                opts="umask=000,big_writes"
+            fi
+            ;;
+        iso9660 | udf) opts="ro,umask=000" ;;
+        ext2 | ext3 | ext4 | xfs | btrfs | f2fs) opts="" ;;
+        *)
+            logger -t "$TAG" "跳过 $DEV：$fs 暂不支持"
+            rmdir "$mnt" 2>/dev/null
+            exit 0
+            ;;
+    esac
+
+    # shellcheck disable=SC2086
+    mounted=0
+    ro=0
+    # 注意：$opts 必须用 -o 传，否则 mount 会把 "umask=000,..." 当成设备名，
+    # 挂是能挂上但选项全部丢失（vfat 会变成 0755 + iso8859-1，中文乱码、非 root 写不了）。
+    if [ -n "$opts" ]; then
+        mount $drv -o "$opts" "$DEV" "$mnt" 2>/dev/null && mounted=1
+    else
+        mount $drv "$DEV" "$mnt" 2>/dev/null && mounted=1
+    fi
+    if [ "$mounted" -eq 0 ]; then
+        # 回退一次不带选项（个别 fs 不认某个选项）
+        mount $drv "$DEV" "$mnt" 2>/dev/null && mounted=1
+    fi
+    if [ "$mounted" -eq 0 ]; then
+        # ext 系最后再试只读 + 不加载 journal：断电过的 U 盘常报
+        # "checksum invalid / no journal found"，这样至少能把数据读出来
+        case "$fs" in
+            ext2 | ext3 | ext4)
+                if mount -o ro,noload "$DEV" "$mnt" 2>/dev/null; then
+                    mounted=1
+                    ro=1
+                fi
+                ;;
+        esac
+    fi
+
+    if [ "$mounted" -eq 0 ]; then
+        logger -t "$TAG" "挂载失败：$DEV ($fs)"
+        rmdir "$mnt" 2>/dev/null
+        exit 1
+    fi
+    [ "$ro" -eq 0 ] || logger -t "$TAG" "$DEV 以**只读**方式挂载（文件系统有错误，journal 未加载）"
+
+    # 内核文件系统挂上来根目录一般是 0755 root，给 777 好让 fb/www-data 能写
+    case "$fs" in
+        vfat | exfat | ntfs | iso9660 | udf) : ;;
+        *) chmod 777 "$mnt" 2>/dev/null || true ;;
+    esac
+
+    # 再 bind 一份进 /srv/files，这样 dufs / Samba / FileBrowser 都能直接看到
+    if [ -d "$SHARE" ]; then
+        b="$SHARE/usb-$name"
+        if mkdir -p "$b" 2>/dev/null && mount --bind "$mnt" "$b" 2>/dev/null; then
+            :
+        else
+            rmdir "$b" 2>/dev/null
+            logger -t "$TAG" "bind 到 $b 失败（/media 挂载不受影响）"
+        fi
+    fi
+
+    logger -t "$TAG" "已挂载 $DEV ($fs) -> $mnt"
+    exit 0
+}
+
+do_del() {
+    # 先卸 bind 副本，再卸本体；设备已经拔走时这些都会失败，忽略即可
+    if [ -d "$SHARE" ]; then
+        for b in "$SHARE"/usb-*; do
+            [ -d "$b" ] || continue
+            src=$(findmnt -n -o SOURCE --target "$b" 2>/dev/null || true)
+            [ "$src" = "$DEV" ] || continue
+            umount "$b" 2>/dev/null || umount -l "$b" 2>/dev/null || true
+            rmdir "$b" 2>/dev/null || true
+        done
+    fi
+
+    mnt=$(mounted_at "$DEV")
+    if [ -n "$mnt" ]; then
+        umount "$mnt" 2>/dev/null || umount -l "$mnt" 2>/dev/null || true
+        rmdir "$mnt" 2>/dev/null || true
+        logger -t "$TAG" "已卸载 $DEV（$mnt）"
+    fi
+    exit 0
+}
+
+case "$ACTION" in
+    add) do_add ;;
+    del | remove) do_del ;;
+    *) die "未知动作：$ACTION（只支持 add / del）" ;;
+esac

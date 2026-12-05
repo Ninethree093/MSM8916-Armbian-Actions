@@ -12,7 +12,7 @@
 # 首次启动随机生成 admin 密码，打在日志里：
 #   journalctl -u filebrowser | grep "initial admin password"
 #
-# 没有 [Install]：默认不自启，`svc up filebrowser` 开。
+# 有 [Install]：`svc up filebrowser` 会顺带 enable，断电重启后仍启动。
 [Unit]
 Description=FileBrowser Quantum (web file manager on 8081)
 Documentation=https://github.com/gtsteffaniak/filebrowser
@@ -28,3 +28,6 @@ Restart=on-failure
 RestartSec=3
 # 缩略图缓存默认落在 TMPDIR，别让它写 /tmp（tmpfs，占内存）
 Environment=TMPDIR=/var/lib/filebrowser/.cache
+
+[Install]
+WantedBy=multi-user.target

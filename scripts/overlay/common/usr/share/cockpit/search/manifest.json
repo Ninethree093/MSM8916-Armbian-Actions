@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "menu": {
+    "index": {
+      "label": "文件搜索",
+      "path": "index.html",
+      "order": 70
+    }
+  },
+  "content-security-policy": "default-src 'self' https: 'unsafe-inline'; connect-src wss: https: "
+}

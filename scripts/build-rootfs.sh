@@ -97,6 +97,9 @@ PKGS="$PKGS,nftables,etherwake"
 # 用 vim-tiny 而不是 vim：完整 vim 要拉 vim-runtime（38MB），而这机器上
 # 就是改改配置文件、看看日志，tiny 够用（命令兼容，只是没有语法高亮和插件）。
 PKGS="$PKGS,vim-tiny,tmux,file,tree,zip,ncdu"
+# 外接存储：本机内核只编了 ext4/vfat/f2fs，没有 exfat、ntfs3 模块，
+# 所以 exfat 与 NTFS 必须装用户态驱动；plocate 给「文件搜索」页做全盘索引。
+PKGS="$PKGS,exfat-fuse,ntfs-3g,plocate"
 
 # 包名预检：一个名字写错就会在 apt 阶段白跑几分钟。
 # （#33 就是栽在 docker-compose-v2 / cockpit-files 这两个不存在的包名上）
@@ -120,14 +123,17 @@ for f in \
   scripts/overlay/common/usr/local/sbin/usb-gadget-setup \
   scripts/overlay/common/usr/local/sbin/wifi-ap-setup \
   scripts/overlay/common/usr/local/sbin/hotspot-nat \
-  scripts/overlay/common/usr/local/sbin/resize-rootfs; do
+  scripts/overlay/common/usr/local/sbin/resize-rootfs \
+  scripts/overlay/common/usr/local/sbin/automount \
+  scripts/overlay/common/usr/local/bin/svc \
+  scripts/overlay/common/usr/local/bin/fsearch; do
     if [ ! -x "$REPO/$f" ]; then
         echo "::error::$f 在仓库里没有可执行位（应为 100755）"
         miss_x=$((miss_x+1))
     fi
 done
 [ "$miss_x" -eq 0 ] || { echo "::error::修法：git update-index --chmod=+x <文件> 后重新推送"; exit 1; }
-echo "  ✓ 7 个 overlay 脚本都有 +x"
+echo "  ✓ overlay 脚本都有 +x（$(echo 7) + automount/svc/fsearch)"
 
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
@@ -371,12 +377,18 @@ echo "  ✓ /usr/local/{bin,sbin} 脚本均可执行"
 # ---- 4.5 自写 Cockpit 插件存在性（必须在 overlay 之后）----
 # 这几页是 overlay 里的静态文件，不是 apt 包。少一个文件 → Cockpit 侧栏点进去
 # 是空白页，而构建本身不会报错，所以逐个断言。
-for p in ports docker temp wol; do
+for p in ports docker temp wol apps search; do
     for f in manifest.json index.html app.js style.css; do
         [ -f "$OUT/usr/share/cockpit/$p/$f" ] || { echo "::error::缺少 $p 插件文件 $f"; exit 1; }
     done
 done
-echo "  ✓ 四个自写 Cockpit 页就位（ports / docker / temp / wol）"
+echo "  ✓ 六个自写 Cockpit 页就位（ports / docker / temp / wol / apps / search）"
+
+# 自动挂载三件套：规则、模板单元、脚本，缺一个就是「插上没反应」
+[ -f "$OUT/etc/udev/rules.d/61-automount.rules" ] || { echo "::error::缺少 udev 自动挂载规则"; exit 1; }
+[ -f "$OUT/etc/systemd/system/automount@.service" ] || { echo "::error::缺少 automount@.service"; exit 1; }
+[ -x "$OUT/usr/local/sbin/automount" ] || { echo "::error::automount 脚本缺失或不可执行"; exit 1; }
+echo "  ✓ 自动挂载规则就位（udev + automount@.service）"
 
 # 使用说明：MOTD 已经清空，全部内容靠这两个东西
 [ -f "$OUT/usr/share/doc/msm8916/使用说明.md" ] || { echo "::error::缺少使用说明文档"; exit 1; }
@@ -590,6 +602,11 @@ nginx -t 2>&1 | grep -q "syntax is ok" || { echo "::error::nginx 配置有误"; 
 # nginx 常开：AriaNg(6801) 和 Typecho(8083) 都要它，它本身只占约 8MB。
 # metacubexd 不再走 nginx —— mihomo 的 external-ui 直接托管，挂在 9090/ui。
 systemctl enable nginx.service >/dev/null 2>&1 || true
+
+# plocate：全盘文件名索引，给 Cockpit「文件搜索」页用。
+# 不在构建期跑 updatedb —— chroot 里是 qemu-user 模拟 aarch64，扫 1.5G 文件
+# 要几分钟；改成开机后由 timer 补跑（Persistent=true，开机会立即执行一次）。
+systemctl enable plocate-updatedb.timer >/dev/null 2>&1 || true
 # php-fpm 只在 svc up typecho 时拉起来，平时不占内存
 systemctl disable php8.4-fpm.service >/dev/null 2>&1 || true
 # Samba / Syncthing 一律不允许开机自启（内存就那么点，按需开）
