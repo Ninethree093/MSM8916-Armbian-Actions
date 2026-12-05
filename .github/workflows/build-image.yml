@@ -35,9 +35,9 @@ on:
         type: boolean
         default: true
       runner:
-        description: '构建机架构：x86（默认，交叉编译 + qemu）/ arm（原生，rootfs 快一个数量级）'
+        description: '构建机架构：arm（默认，原生 arm64，rootfs 快一个数量级）/ x86（兜底，交叉编译 + qemu）'
         type: string
-        default: 'x86'
+        default: 'arm'
 
 permissions:
   contents: write

@@ -10,6 +10,8 @@ name: Build_MSM8916_Ubuntu
 # 注意：workflow_dispatch 的 device 下拉列表与 build-image.yml 里那份是重复的，
 # 增删机型时两处都要改（reusable workflow 的输入不支持 choice，没法只写一处）。
 
+# 约定：Debian 和 Ubuntu 共用 build-image.yml / overlay / 内核，改任何一侧都要
+# 把两个入口各跑一次（用户明确要求同步），否则两条线会漂移。
 on:
   workflow_dispatch:
     inputs:
@@ -40,12 +42,12 @@ on:
         type: boolean
         default: true
       runner:
-        description: '构建机：x86（默认）/ arm（原生 arm64，rootfs 构建快一个数量级）'
+        description: '构建机：arm（默认，原生 arm64）/ x86（兜底）'
         type: choice
         options:
-          - x86
           - arm
-        default: 'x86'
+          - x86
+        default: 'arm'
 
 permissions:
   contents: write
