@@ -24,5 +24,14 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/automount add /dev/%i
 ExecStop=/usr/local/sbin/automount del /dev/%i
-TimeoutStartSec=40
+# 20 = 介质本身坏了（文件系统损坏、fsck 也修不动），不是这一步做错了。
+# 接住它，别再在 Cockpit / systemctl --failed 里留一条红色「启动失败」——
+# 否则插一块坏 U 盘，每次开机都多两条失败记录，看着像系统出毛病。
+# 失败原因会以 user.err 级别写进 journal：journalctl -t automount -p err
+SuccessExitStatus=20
+# 大容量盘首次 fsck -p 可能要跑几分钟，别被 40 秒超时打断（打断会留下更脏的 fs）
+TimeoutStartSec=180
 TimeoutStopSec=20
+# fsck 是 CPU/IO 重活，让路给正常业务
+Nice=10
+IOSchedulingClass=idle

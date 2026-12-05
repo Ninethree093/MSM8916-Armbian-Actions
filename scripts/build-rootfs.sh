@@ -388,6 +388,9 @@ echo "  ✓ 六个自写 Cockpit 页就位（ports / docker / temp / wol / apps 
 [ -f "$OUT/etc/udev/rules.d/61-automount.rules" ] || { echo "::error::缺少 udev 自动挂载规则"; exit 1; }
 [ -f "$OUT/etc/systemd/system/automount@.service" ] || { echo "::error::缺少 automount@.service"; exit 1; }
 [ -x "$OUT/usr/local/sbin/automount" ] || { echo "::error::automount 脚本缺失或不可执行"; exit 1; }
+# 坏盘不该留红色失败项：脚本以 20 退出，单元必须用 SuccessExitStatus 接住
+grep -q '^SuccessExitStatus=20' "$OUT/etc/systemd/system/automount@.service" \
+    || { echo "::error::automount@.service 缺 SuccessExitStatus=20（坏盘会误报启动失败）"; exit 1; }
 echo "  ✓ 自动挂载规则就位（udev + automount@.service）"
 
 # 使用说明：MOTD 已经清空，全部内容靠这两个东西

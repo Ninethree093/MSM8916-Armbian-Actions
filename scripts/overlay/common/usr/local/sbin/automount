@@ -8,6 +8,13 @@
 # 支持 vfat / exfat / ntfs / ext2-4 / xfs / btrfs / f2fs / iso9660。
 # 注意：本机内核只编了 ext4 / vfat / f2fs，**没有 exfat、ntfs3 模块**，
 # 所以 exfat 与 ntfs 走用户态驱动（exfat-fuse / ntfs-3g），靠 mount 的类型探测。
+#
+# 退出码约定：
+#   0   挂载成功 / 无需处理（无文件系统、不支持的文件系统、已挂载）
+#   1   脚本自身问题（设备不存在、建不了挂载点）
+#   20  介质问题：文件系统损坏，fsck 也修不了，mount 被内核拒绝
+#       → automount@.service 用 SuccessExitStatus=20 接住，不在 Cockpit 里
+#         留一条红色「启动失败」，真正原因看 journalctl -t automount
 set -u
 
 ACTION=${1:-}
@@ -35,6 +42,45 @@ dev_name() {
     [ -n "$lbl" ] || lbl=$(basename "$1")
     # 只清掉路径分隔符和空白，中文/emoji 都保留
     printf '%s' "$lbl" | tr ' ' '_' | sed 's#[/\\]#_#g'
+}
+
+# 挂载失败后的自愈：ext 家族先跑一遍 e2fsck -p（只做安全修复），成功再重试。
+# 断电拔盘、写到一半被打断的 U 盘常留下组描述符错位 / orphan_present / 位图计数
+# 对不上，内核 mount 直接返回 EUCLEAN（"结构需要清理"）拒绝挂载，fsck 一次就好。
+# -p 是 preen 模式：只修它能确定修好的项，不猜、不重建目录，因此不会吃掉数据。
+fsck_repair() {
+    case "$fs" in
+        ext2 | ext3 | ext4) ;;
+        *) return 1 ;;
+    esac
+    command -v e2fsck >/dev/null 2>&1 || return 1
+
+    logger -t "$TAG" "$DEV 挂载失败，尝试 e2fsck -p 自动修复"
+    e2fsck -p "$DEV" >/dev/null 2>&1
+    rc=$?
+    case "$rc" in
+        0) logger -t "$TAG" "$DEV 文件系统本身是干净的（问题不在 fs 上）" ;;
+        1) logger -t "$TAG" "$DEV 文件系统已修复" ;;
+        2) logger -t "$TAG" "$DEV 文件系统已修复（建议重启后再插一次）" ;;
+        *)
+            # 4=有错但 -p 不敢动，8=运行出错，16=用法，32=被取消
+            logger -t "$TAG" -p user.err "$DEV 文件系统损坏严重（e2fsck -p 返回 $rc），需手动修复：e2fsck -y $DEV"
+            return 1
+            ;;
+    esac
+    return 0
+}
+
+# 按「带选项 → 不带选项 → 只读」的顺序试挂；成功置 mounted=1 并返回 0
+try_mount() {
+    if [ -n "$opts" ]; then
+        # shellcheck disable=SC2086
+        mount $drv -o "$opts" "$DEV" "$mnt" 2>/dev/null && { mounted=1; return 0; }
+    fi
+    # 回退一次不带选项（个别 fs 不认某个选项）
+    # shellcheck disable=SC2086
+    mount $drv "$DEV" "$mnt" 2>/dev/null && { mounted=1; return 0; }
+    return 1
 }
 
 do_add() {
@@ -84,37 +130,29 @@ do_add() {
             ;;
     esac
 
-    # shellcheck disable=SC2086
-    mounted=0
-    ro=0
     # 注意：$opts 必须用 -o 传，否则 mount 会把 "umask=000,..." 当成设备名，
     # 挂是能挂上但选项全部丢失（vfat 会变成 0755 + iso8859-1，中文乱码、非 root 写不了）。
-    if [ -n "$opts" ]; then
-        mount $drv -o "$opts" "$DEV" "$mnt" 2>/dev/null && mounted=1
-    else
-        mount $drv "$DEV" "$mnt" 2>/dev/null && mounted=1
-    fi
-    if [ "$mounted" -eq 0 ]; then
-        # 回退一次不带选项（个别 fs 不认某个选项）
-        mount $drv "$DEV" "$mnt" 2>/dev/null && mounted=1
-    fi
-    if [ "$mounted" -eq 0 ]; then
-        # ext 系最后再试只读 + 不加载 journal：断电过的 U 盘常报
-        # "checksum invalid / no journal found"，这样至少能把数据读出来
-        case "$fs" in
-            ext2 | ext3 | ext4)
-                if mount -o ro,noload "$DEV" "$mnt" 2>/dev/null; then
-                    mounted=1
-                    ro=1
-                fi
-                ;;
-        esac
+    mounted=0
+    ro=0
+    if ! try_mount; then
+        if fsck_repair && try_mount; then
+            :
+        else
+            # ext 系最后再试只读 + 不加载 journal：断电过的 U 盘常报
+            # "checksum invalid / no journal found"，这样至少能把数据读出来
+            case "$fs" in
+                ext2 | ext3 | ext4)
+                    mount -o ro,noload "$DEV" "$mnt" 2>/dev/null && { mounted=1; ro=1; }
+                    ;;
+            esac
+        fi
     fi
 
     if [ "$mounted" -eq 0 ]; then
-        logger -t "$TAG" "挂载失败：$DEV ($fs)"
+        logger -t "$TAG" -p user.err "挂载失败：$DEV ($fs)，文件系统可能已损坏"
         rmdir "$mnt" 2>/dev/null
-        exit 1
+        # 20 = 介质问题，不是 unit 的错：不留在 Cockpit 里当「启动失败」
+        exit 20
     fi
     [ "$ro" -eq 0 ] || logger -t "$TAG" "$DEV 以**只读**方式挂载（文件系统有错误，journal 未加载）"
 
