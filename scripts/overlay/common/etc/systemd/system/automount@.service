@@ -3,22 +3,26 @@
 # 由 /etc/udev/rules.d/61-automount.rules 通过 SYSTEMD_WANTS 拉起：
 #   automount@sdb1.service  →  /usr/local/sbin/automount add /dev/sdb1
 #
+# 用 %i（转义后的实例名）而不是 %I：设备名里不会有需要反转义的字符，
+# 而 %I 在模板单元未被实例化时无法解析，systemd-analyze verify 会报
+# "Failed to resolve unit specifiers"。
+#
 # BindsTo 保证设备一消失就执行 ExecStop（正常拔盘会先 umount 再断电，
 # 直接拔的话 umount 会失败，脚本用 -l 兜底）。
 #
 # 模板单元不需要 [Install]：它是被 udev 拉起的，不是被 enable 的。
 [Unit]
-Description=自动挂载 /dev/%I
+Description=自动挂载 /dev/%i
 Documentation=https://github.com/Ninethree093/MSM8916-Linux-Actions
-BindsTo=dev-%I.device
-After=dev-%I.device systemd-udevd.service
+BindsTo=dev-%i.device
+After=dev-%i.device systemd-udevd.service
 # 分区刚出现时 udev 可能还在探测 fs，给一点缓冲
 StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/sbin/automount add /dev/%I
-ExecStop=/usr/local/sbin/automount del /dev/%I
+ExecStart=/usr/local/sbin/automount add /dev/%i
+ExecStop=/usr/local/sbin/automount del /dev/%i
 TimeoutStartSec=40
 TimeoutStopSec=20
