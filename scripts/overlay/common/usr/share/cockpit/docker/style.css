@@ -144,6 +144,9 @@ button.danger:hover:not([disabled]) { background: rgba(201, 25, 11, .08); }
   color: var(--pf-t--global--text--color--subtle, #6a6e73);
 }
 
+/* 自启状态那一行：是=绿，否=默认灰 */
+.sub.ok { color: #3e8635; }
+
 .card-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: .5rem; }
 
 .card-actions button[disabled] { opacity: .45; cursor: not-allowed; }

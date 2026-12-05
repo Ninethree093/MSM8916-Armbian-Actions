@@ -17,6 +17,7 @@
 
     <p class="hint">
       这里控制 Docker 守护进程本身，以及 DPanel 这个容器面板。容器的增删启停去 DPanel 里做。
+      启停策略和「应用」页一致：<b>启动 = 同时设为开机自启，停止 = 同时取消自启</b>。
     </p>
 
     <div class="actions">
@@ -25,8 +26,12 @@
       <button id="btn-restart" type="button">重启</button>
     </div>
 
+    <p id="auto" class="sub">开机自启：读取中…</p>
+
     <p id="warn" class="warn" hidden>
       停止 Docker 会让所有正在运行的容器一起停掉，包括 DPanel。
+      同时会停掉 <code>docker.socket</code> —— 不停它的话，只要有人念一句 <code>docker ps</code>
+      就会把 Docker 重新激活，看起来就像"自己启动"。
     </p>
 
     <section class="stats">

@@ -28,6 +28,7 @@ syncthing|syncthing@srv.service|8384|多端文件同步|http://<设备IP>:8384|/
 filebrowser|filebrowser.service|8081|文件管理（中文）|http://<设备IP>:8081|/opt/filebrowser/filebrowser|/etc/filebrowser/config.yaml|/srv/files;/var/lib/filebrowser
 mihomo|mihomo.service|9090|代理内核（TUN）|http://<设备IP>:9090/ui （metacubexd 面板）|/opt/mihomo/mihomo|/etc/mihomo/config.yaml|/etc/mihomo/ui
 simadmin|simadmin.service|3000|SIM/eSIM、短信、蜂窝（中文）|http://<设备IP>:3000|/opt/simadmin/simadmin|/opt/simadmin/config.json|/opt/simadmin
+inpanel|inpanel.service|14433|服务器运维面板（中文，试用）|http://<设备IP>:14433|/opt/inpanel/venv/bin/inpanel|/etc/inpanel/config.ini|/var/log/inpanel
 fn-knock|fn-knock.service|7991|安全网关（反代/认证/WAF）|http://<设备IP>:7991|/opt/fn-knock/current|/opt/fn-knock/current/data|/opt/fn-knock
 cloudflared|cloudflared.service|-|Cloudflare 隧道（无面板）|cloudflared 日志里给公网域名|/opt/cloudflared/cloudflared|/etc/cloudflared/tunnel.env|-
 frpc|frpc.service|-|内网穿透客户端（无面板）|看 frpc 日志|/opt/frp/frpc|/etc/frp/frpc.toml|-
@@ -46,6 +47,12 @@ resolve() {
 
 row() {
     echo "$TABLE" | awk -F'|' -v n="$1" '$1==n'
+}
+
+# 单元不存在 = 这个服务根本没装（比如 inpanel 是后装的、或者被 apt 卸了）。
+# 列表和 JSON 里直接跳过，免得「应用」页出现一条点了就报错的死项。
+unit_exists() {
+    systemctl cat "$1" >/dev/null 2>&1
 }
 
 unit_of()   { row "$1" | cut -d'|' -f2; }
@@ -95,6 +102,7 @@ cmd_list() {
     printf '%-12s %-8s %-6s %-6s %s\n' ------------ -------- ------ ------ ----------------------------------
     while IFS='|' read -r n u p d a b c w; do
         [ -n "$n" ] || continue
+        unit_exists "$u" || continue
         st=$(status_of "$n" "$u")
         [ "$st" = "active" ] && st="运行中" || st="已停止"
         en=$(enabled_of "$n" "$u")
@@ -124,6 +132,7 @@ cmd_open() {
         filebrowser) echo "  首次登录：admin / 随机密码，见 svc logs filebrowser 里的 'initial admin password'";;
         typecho)    echo "  首次打开是安装向导（数据库选 SQLite 最省事）";;
         simadmin)   echo "  首次打开设置管理员密码（无默认密码，8 位以上）";;
+        inpanel)    echo "  登录：admin / admin（首次登录会提示改密码）；改法 inpanel config set auth password '新密码'";;
         mihomo)     echo "  面板首次打开：后端地址 http://$A:9090，密码在 /etc/mihomo/config.yaml 的 secret";;
         fn-knock)   echo "  首次打开设置管理密码";;
     esac
@@ -158,6 +167,7 @@ cmd_json() {
     out=""
     while IFS='|' read -r n u p d a b c w; do
         [ -n "$n" ] || continue
+        unit_exists "$u" || continue
         st=$(status_of "$n" "$u")
         [ "$st" = "active" ] && act=true || act=false
         en=$(enabled_of "$n" "$u")
@@ -181,6 +191,8 @@ need() {
     [ $# -ge 1 ] && [ -n "$1" ] || { echo "用法: svc <list|up|down|restart|status|logs|open|where> [服务名]" >&2; exit 1; }
     n=$(resolve "$1")
     [ -n "$(row "$n")" ] || { echo "没有这个服务：$1（svc list 看全部）" >&2; exit 1; }
+    u=$(unit_of "$n")
+    unit_exists "$u" || { echo "$n 没装：单元 $u 不存在（镜像里没有这个服务）" >&2; exit 1; }
     echo "$n"
 }
 
