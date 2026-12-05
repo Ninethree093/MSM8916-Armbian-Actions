@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,docker-cli,docker-compose,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged,cockpit-sosreport,curl,wget,rsync,htop,qrtr-tools,hostapd"
+PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged,cockpit-sosreport,curl,wget,rsync,htop,qrtr-tools,hostapd"
 # 一体化服务（全部来自 Debian 官方源，arm64 原生）：
 #   samba            SMB 共享            smbd 常驻约 26MB
 #   aria2            下载引擎（配 AriaNg）11MB
@@ -101,9 +101,27 @@ PKGS="$PKGS,vim-tiny,tmux,file,tree,zip,ncdu"
 # 所以 exfat 与 NTFS 必须装用户态驱动；plocate 给「文件搜索」页做全盘索引。
 PKGS="$PKGS,exfat-fuse,ntfs-3g,plocate"
 
+# Docker 的包在两个发行版里切法不同，写进同一个 PKGS 必有一个装不上：
+#   Debian 13    docker.io + docker-cli + docker-compose（三个包分开）
+#   Ubuntu 26.04 docker.io 自带 CLI（Provides: docker-cli，没有同名包），
+#                compose 叫 docker-compose-v2（Provides: docker-compose）
+# 对照真实索引核过：Ubuntu 里 docker-cli / docker-compose 这两个名字都不存在。
+case "$DISTRO" in
+  ubuntu) PKGS="$PKGS,docker-compose-v2" ;;
+  *)      PKGS="$PKGS,docker-cli,docker-compose" ;;
+esac
+
 # 包名预检：一个名字写错就会在 apt 阶段白跑几分钟。
 # （#33 就是栽在 docker-compose-v2 / cockpit-files 这两个不存在的包名上）
-log "预检包名"
+#
+# 组件列表必须跟发行版走：Ubuntu 把 docker.io / cockpit / fastfetch / aria2 这些
+# 全放在 universe，只扫 main 会把它们误判成"不存在"，第一次跑 Ubuntu 就死在这一步。
+case "$DISTRO" in
+  ubuntu) SCAN_COMPONENTS="main,universe" ;;
+  *)      SCAN_COMPONENTS="main,contrib,non-free,non-free-firmware" ;;
+esac
+log "预检包名（组件 $SCAN_COMPONENTS）"
+PREFLIGHT_COMPONENTS="$SCAN_COMPONENTS" \
 python3 "$REPO/scripts/preflight-packages.py" "$MIRROR" "$SUITE" arm64 \
   $(echo "$PKGS" | tr ',' ' ')
 echo "  ✓ 包名全部存在"
@@ -218,8 +236,11 @@ fi
 # 它们的文件来自 overlay，而 overlay 在第 4 节才铺进去；放这里检查必然失败
 # （Build_MSM8916_Debian #9 就是这么红的）。检查已移到 overlay 之后。
 
-# ---- 3.75 cockpit-files（只在 trixie-backports 里）----
-if [ "${WITH_COCKPIT_FILES:-true}" = "true" ]; then
+# ---- 3.75 cockpit-files ----
+# Debian 13：main 里没有，只在 trixie-backports（46-1~bpo13+1），用下面的脚本单独取。
+# Ubuntu 26.04：universe 里就有，已经写进 PKGS，这里跳过 —— 不然会去
+#   <ubuntu 镜像>/dists/trixie-backports 上找 Debian 的套件名，必然 404。
+if [ "$DISTRO" = "debian" ] && [ "${WITH_COCKPIT_FILES:-true}" = "true" ]; then
   log "安装 cockpit-files（backports）"
   OUT="$OUT" MIRROR="$MIRROR" bash "$REPO/scripts/install-backports-deb.sh" cockpit-files || \
     echo "::warning::cockpit-files 安装失败，Cockpit 少了文件管理页（不影响其它功能）"
@@ -373,6 +394,20 @@ for f in $(find "$OUT/usr/local/bin" "$OUT/usr/local/sbin" -type f 2>/dev/null);
 done
 [ "$exec_bad" -eq 0 ] || exit 1
 echo "  ✓ /usr/local/{bin,sbin} 脚本均可执行"
+
+# nginx 的 php-fpm socket 路径带版本号（Debian 13 = php8.4，Ubuntu 26.04 = php8.5）。
+# 模板里写的是 __PHP_FPM_SOCK__，这里按 rootfs 里实际装的版本填进去 ——
+# 写死 8.4 的话 Ubuntu 上 typecho 直接 502，而 nginx -t 还是绿的（socket 只在运行时连）。
+PHPV=$(ls "$OUT/etc/php" 2>/dev/null | sort -V | tail -1)
+[ -n "$PHPV" ] || { echo "::error::rootfs 里没有 /etc/php/*/（php-fpm 没装上？）"; exit 1; }
+TC="$OUT/etc/nginx/sites-available/typecho.conf"
+if [ -f "$TC" ]; then
+    sudo sed -i "s#__PHP_FPM_SOCK__#/run/php/php${PHPV}-fpm.sock#g" "$TC"
+    if sudo grep -q "__PHP_FPM_SOCK__" "$TC"; then
+        echo "::error::typecho.conf 里的 __PHP_FPM_SOCK__ 没有被替换"; exit 1
+    fi
+    echo "  ✓ typecho 的 php-fpm socket：php${PHPV}-fpm.sock"
+fi
 
 # ---- 4.5 自写 Cockpit 插件存在性（必须在 overlay 之后）----
 # 这几页是 overlay 里的静态文件，不是 apt 包。少一个文件 → Cockpit 侧栏点进去
@@ -610,8 +645,13 @@ systemctl enable nginx.service >/dev/null 2>&1 || true
 # 不在构建期跑 updatedb —— chroot 里是 qemu-user 模拟 aarch64，扫 1.5G 文件
 # 要几分钟；改成开机后由 timer 补跑（Persistent=true，开机会立即执行一次）。
 systemctl enable plocate-updatedb.timer >/dev/null 2>&1 || true
-# php-fpm 只在 svc up typecho 时拉起来，平时不占内存
-systemctl disable php8.4-fpm.service >/dev/null 2>&1 || true
+# php-fpm 只在 svc up typecho 时拉起来，平时不占内存。
+# 版本号不能写死：Debian 13 是 php8.4，Ubuntu 26.04 已经是 php8.5，
+# 写死 8.4 在 Ubuntu 上就是一句空操作 —— 默认启用的 php8.5-fpm 反而开机常驻。
+for u in /etc/systemd/system/php*-fpm.service /lib/systemd/system/php*-fpm.service; do
+    [ -e "$u" ] || continue
+    systemctl disable "$(basename "$u")" >/dev/null 2>&1 || true
+done
 # Samba / Syncthing 一律不允许开机自启（内存就那么点，按需开）
 systemctl disable smbd.service nmbd.service samba-ad-dc.service >/dev/null 2>&1 || true
 

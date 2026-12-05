@@ -1,3 +1,5 @@
 work/
 out/
 _*.py
+__pycache__/
+*.pyc

@@ -31,7 +31,7 @@ simadmin|simadmin.service|3000|SIM/eSIM、短信、蜂窝（中文）|http://<�
 fn-knock|fn-knock.service|7991|安全网关（反代/认证/WAF）|http://<设备IP>:7991|/opt/fn-knock/current|/opt/fn-knock/current/data|/opt/fn-knock
 cloudflared|cloudflared.service|-|Cloudflare 隧道（无面板）|cloudflared 日志里给公网域名|/opt/cloudflared/cloudflared|/etc/cloudflared/tunnel.env|-
 frpc|frpc.service|-|内网穿透客户端（无面板）|看 frpc 日志|/opt/frp/frpc|/etc/frp/frpc.toml|-
-typecho|nginx.service|8083|PHP 博客（中文）|http://<设备IP>:8083|/usr/sbin/nginx;/usr/sbin/php-fpm8.4|/etc/nginx/sites-available/typecho.conf|/srv/typecho
+typecho|nginx.service|8083|PHP 博客（中文）|http://<设备IP>:8083|/usr/sbin/nginx;/usr/sbin/php-fpm*|/etc/nginx/sites-available/typecho.conf|/srv/typecho
 '
 
 ALIASES="qb:qbittorrent qbit:qbittorrent qbittorrent-nox:qbittorrent fb:filebrowser sa:simadmin fn:fn-knock knock:fn-knock"
@@ -48,10 +48,18 @@ row() {
     echo "$TABLE" | awk -F'|' -v n="$1" '$1==n'
 }
 
-# 单元不存在 = 这个服务根本没装（比如 inpanel 是后装的、或者被 apt 卸了）。
+# 单元不存在 = 这个服务根本没装（比如后装的、或者被 apt 卸了）。
 # 列表和 JSON 里直接跳过，免得「应用」页出现一条点了就报错的死项。
 unit_exists() {
     systemctl cat "$1" >/dev/null 2>&1
+}
+
+# php-fpm 的单元名带版本号：Debian 13 是 php8.4-fpm，Ubuntu 26.04 是 php8.5-fpm。
+# 不在脚本里写死，按系统里实际存在的单元找（以后 Debian 升 8.5 也不用改）。
+php_fpm_unit() {
+    u=$(systemctl list-unit-files --type=service --no-legend 2>/dev/null |
+        awk '{print $1}' | grep -E '^php[0-9.]+-fpm\.service$' | sort -V | tail -1)
+    [ -n "$u" ] && printf '%s' "$u" || printf 'php8.4-fpm.service'
 }
 
 unit_of()   { row "$1" | cut -d'|' -f2; }
@@ -79,7 +87,7 @@ status_of() {
     case "$1" in
         typecho)
             if systemctl is-active --quiet nginx.service 2>/dev/null &&
-               systemctl is-active --quiet php8.4-fpm.service 2>/dev/null; then
+               systemctl is-active --quiet "$(php_fpm_unit)" 2>/dev/null; then
                 echo active
             else
                 echo inactive
@@ -91,7 +99,7 @@ status_of() {
 # 开机自启状态：同样要落到 php-fpm 上
 enabled_of() {
     case "$1" in
-        typecho) systemctl is-enabled php8.4-fpm.service 2>/dev/null || true ;;
+        typecho) systemctl is-enabled "$(php_fpm_unit)" 2>/dev/null || true ;;
         *)       systemctl is-enabled "$2" 2>/dev/null || true ;;
     esac
 }
@@ -141,7 +149,15 @@ cmd_where() {
     [ -n "$(row "$n")" ] || { echo "没有这个服务：$1（svc list 看全部）" >&2; exit 1; }
     echo "$(desc_of "$n")（$n）"
     echo "  服务单元 : $(unit_of "$n")"
-    for x in $(bin_of "$n" | tr ';' ' '); do [ "$x" = "-" ] || echo "  程序     : $x"; done
+    # 程序列里的 * 要真展开：php-fpm 的二进制带版本号（php-fpm8.4 / php-fpm8.5）
+    for x in $(bin_of "$n" | tr ';' ' '); do
+        [ "$x" = "-" ] && continue
+        case "$x" in
+            *\**)
+                for g in $x; do [ -e "$g" ] && echo "  程序     : $g"; done ;;
+            *) echo "  程序     : $x" ;;
+        esac
+    done
     for x in $(cfg_of "$n" | tr ';' ' '); do [ "$x" = "-" ] || echo "  配置     : $x"; done
     for x in $(data_of "$n" | tr ';' ' '); do [ "$x" = "-" ] || echo "  数据     : $x"; done
     echo "  端口     : $(port_of "$n")"
@@ -198,8 +214,9 @@ do_up() {
     n=$1
     u=$(unit_of "$n")
     if [ "$n" = "typecho" ]; then
-        systemctl enable php8.4-fpm.service >/dev/null 2>&1 || true
-        systemctl start php8.4-fpm.service 2>/dev/null || true
+        php=$(php_fpm_unit)
+        systemctl enable "$php" >/dev/null 2>&1 || true
+        systemctl start "$php" 2>/dev/null || true
         echo "typecho 已启动，并设为开机自启（nginx 是常开的，不用管）"
     else
         systemctl start "$u" || { echo "$n 启动失败，看 svc logs $n" >&2; exit 1; }
@@ -216,8 +233,9 @@ do_down() {
     n=$1
     u=$(unit_of "$n")
     if [ "$n" = "typecho" ]; then
-        systemctl disable --now php8.4-fpm.service >/dev/null 2>&1 || systemctl stop php8.4-fpm.service 2>/dev/null || true
-        systemctl reset-failed php8.4-fpm.service >/dev/null 2>&1 || true
+        php=$(php_fpm_unit)
+        systemctl disable --now "$php" >/dev/null 2>&1 || systemctl stop "$php" 2>/dev/null || true
+        systemctl reset-failed "$php" >/dev/null 2>&1 || true
         echo "typecho 已停止，并取消开机自启（nginx 保持运行，AriaNg 不受影响）"
         return 0
     fi
