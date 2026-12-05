@@ -124,7 +124,7 @@ PKGS="$PKGS,exfat-fuse,ntfs-3g,plocate"
 #                compose 叫 docker-compose-v2（Provides: docker-compose）
 # 对照真实索引核过：Ubuntu 里 docker-cli / docker-compose 这两个名字都不存在。
 case "$DISTRO" in
-  ubuntu) PKGS="$PKGS,docker-compose-v2" ;;
+  ubuntu) PKGS="$PKGS,docker-compose-v2,cockpit-files" ;;
   *)      PKGS="$PKGS,docker-cli,docker-compose" ;;
 esac
 
@@ -328,6 +328,17 @@ if [ "$DISTRO" = "debian" ] && [ "${WITH_COCKPIT_FILES:-true}" = "true" ]; then
   log "安装 cockpit-files（backports）"
   OUT="$OUT" MIRROR="$MIRROR" bash "$REPO/scripts/install-backports-deb.sh" cockpit-files || \
     echo "::warning::cockpit-files 安装失败，Cockpit 少了文件管理页（不影响其它功能）"
+fi
+# Ubuntu 是从 universe 直接装进 PKGS 的，但这里要真断言一下：
+# 之前注释写着"已经写进 PKGS"，实际 case 分支里漏了，于是 Ubuntu #3/#4 的
+# Cockpit 少了「文件」页，而构建全绿 —— 注释和代码不一致是最难查的那种。
+if [ "$DISTRO" = "ubuntu" ]; then
+  if [ -d "$OUT/usr/share/cockpit/files" ]; then
+    echo "  ✓ cockpit-files 已就位（/usr/share/cockpit/files）"
+  else
+    echo "::error::Ubuntu 上没有 /usr/share/cockpit/files，Cockpit 缺「文件」页（PKGS 里的 cockpit-files 没装上）"
+    exit 1
+  fi
 fi
 
 # ---- 3.8 Cockpit 的 Docker 管理页 ----

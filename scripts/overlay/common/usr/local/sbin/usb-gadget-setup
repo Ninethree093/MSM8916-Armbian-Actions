@@ -82,7 +82,7 @@ if [ ! -d "$G" ]; then
 fi
 
 # 这里不再配 IP：NetworkManager 的 usb.nmconnection 用 method=shared，
-# 会自己设 192.168.68.1/24 并起 DHCP/NAT。这里只确保接口是 up 的。
+# 会自己设 192.168.100.1/24 并起 DHCP/NAT。这里只确保接口是 up 的。
 for i in $(seq 1 20); do
   IF=$(ls /sys/class/net | grep -E '^usb[0-9]+$' | head -1 || true)
   [ -n "$IF" ] && break
@@ -91,7 +91,7 @@ done
 IF=$(ls /sys/class/net | grep -E '^usb[0-9]+$' | head -1 || true)
 if [ -n "$IF" ]; then
   ip link set "$IF" up || true
-  echo "USB 网卡: $IF（IP 由 NetworkManager 配成 192.168.68.1）"
+  echo "USB 网卡: $IF（IP 由 NetworkManager 配成 192.168.100.1）"
 else
   echo "gadget 网卡还没出现，交给 NetworkManager 后续接管"
 fi
