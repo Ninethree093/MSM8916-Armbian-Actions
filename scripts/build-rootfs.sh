@@ -82,7 +82,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # 包清单的取舍：512 MB 内存 / 4 GB eMMC，只装能用得上的。
 # 刻意不装：grub、initramfs 之外的引导件、桌面、文档包。
-PKGS="systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged,cockpit-sosreport,curl,wget,rsync,htop,qrtr-tools,hostapd"
+PKGS="apt,systemd,systemd-sysv,udev,openssh-server,iproute2,iputils-ping,kmod,usbutils,e2fsprogs,sudo,ca-certificates,less,nano,procps,psmisc,sysfsutils,ethtool,net-tools,passwd,initramfs-tools,network-manager,dnsmasq-base,wpasupplicant,iw,wireless-regdb,rfkill,systemd-timesyncd,fastfetch,locales,modemmanager,libqmi-utils,libmbim-utils,rmtfs,systemd-zram-generator,docker.io,cockpit,cockpit-system,cockpit-networkmanager,cockpit-storaged,cockpit-sosreport,curl,wget,rsync,htop,qrtr-tools,hostapd"
 # 一体化服务（全部来自 Debian 官方源，arm64 原生）：
 #   samba            SMB 共享            smbd 常驻约 26MB
 #   aria2            下载引擎（配 AriaNg）11MB
@@ -175,6 +175,24 @@ log "bootstrap 完成"
 # 否则 set -e 会在一条无关紧要的命令上把整个 job 干掉 —— #5 就是死在 du 的退出码上。
 sudo du -sh "$OUT" || true
 [ -x "$OUT/bin/bash" ] || { echo "::error::rootfs 里没有 /bin/bash，bootstrap 不完整"; exit 1; }
+
+# apt 是用户以后装软件的唯一入口，缺了这张卡就是废的。
+# Ubuntu #1 的教训：mmdebstrap 是 --mode=root 跑的（apt-get 用的是宿主机的，
+# 带 Dir:: 覆盖写进 target），所以「bootstrap 全绿」并不能证明 target 里有 apt。
+# 结果是 40 分钟后在 chroot 里报 "apt-get: command not found"，很难往回查。
+# 这里在 bootstrap 结束就断言，并顺便把 dpkg 的视角打出来。
+for f in usr/bin/apt-get usr/bin/dpkg usr/bin/systemctl usr/sbin/useradd; do
+    if sudo test -x "$OUT/$f"; then
+        echo "  $f ✓"
+    else
+        echo "::error::rootfs 里缺 $f（bootstrap 不完整）"
+        echo "    apt 包的 dpkg 记录："
+        sudo chroot "$OUT" /bin/sh -c 'dpkg-query -W -f="      ${Status} ${Package} ${Version}\n" apt apt-get 2>&1' || true
+        echo "    /usr/bin 前 25 项："
+        sudo ls -l "$OUT/usr/bin" 2>/dev/null | head -25 | sed 's/^/      /'
+        exit 1
+    fi
+done
 
 # ---- 3. 铺内核 ----
 log "安装内核到 rootfs"
@@ -764,10 +782,15 @@ echo "  apt 源：$MIRROR（${SUITE}${BACKPORTS:+ / -updates / -security / -back
 # 源写完必须真跑一次 apt-get update。光看字符串没意义：变量空掉时那一行
 # 变成 "deb   main contrib ..."，人眼一滑就过去了，apt 却直接报 URI parse。
 # 这一跑就是 20 秒，换来的是「设备上装不了任何软件」这类事故不会出厂。
-if ! apt-get update -qq 2>/tmp/apt.err; then
+#
+# 用绝对路径而不是裸 apt-get：Ubuntu 那次报的是 "apt-get: command not found"，
+# 与其猜 PATH，不如直接点名；真不存在的话上面的断言已经先一步拦住了。
+if ! /usr/bin/apt-get update -qq 2>/tmp/apt.err; then
     echo "::error::apt-get update 失败，/etc/apt/sources.list 内容如下："
     sed 's/^/    /' /etc/apt/sources.list
     tail -5 /tmp/apt.err | sed 's/^/    /'
+    echo "    诊断：PATH=$PATH"
+    ls -l /usr/bin/apt-get /usr/bin/apt 2>&1 | sed 's/^/    /'
     exit 1
 fi
 echo "  ✓ apt 源可用（$(ls /var/lib/apt/lists/*_Packages 2>/dev/null | wc -l) 个 Packages 索引）"

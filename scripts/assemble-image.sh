@@ -121,6 +121,16 @@ zstd -q -10 -T0 --rm "$IMG" -o "${IMG}.zst"
 ( cd "$OUT" && sha256sum "rootfs-${NAME}.img.zst" > "rootfs-${NAME}.img.zst.sha256" )
 
 # ---- 7. 说明文件 ----
+# INFO.txt 里的"官方源"字样要跟着发行版走，别在 Ubuntu 镜像里写 Debian
+case "$DISTRO" in
+    ubuntu) OS_LABEL="Ubuntu" ;;
+    *)      OS_LABEL="Debian" ;;
+esac
+if [ "$DISTRO" = "ubuntu" ]; then
+    DOCKER_LABEL="Ubuntu 官方 \`docker.io\`（自带 CLI）+ \`docker-compose-v2\`，开机自启。"
+else
+    DOCKER_LABEL="Debian 官方 \`docker.io\` + \`docker-compose\`（v2），开机自启。"
+fi
 cat > "$OUT/${NAME}.INFO.txt" <<EOF
 MSM8916 Debian/Ubuntu 镜像   ·   Ninethree 构建
 ================================================
@@ -200,7 +210,7 @@ Windows 不会自动给 RNDIS 装驱动，设备管理器里会看到一个带�
 
 预装软件：Cockpit
 ------------------------------------------------
-轻量系统管理面板（Debian 官方源），常驻内存约 40-60MB。
+轻量系统管理面板（${OS_LABEL} 官方源），常驻内存约 40-60MB。
 
   https://<设备IP>:90        ← 自签证书，浏览器提示继续即可
   登录：root / 12345678
@@ -274,7 +284,7 @@ Cockpit 那行动态的 "Web console: ..." 也已去掉（不是通用内容）�
 
 预装软件：Docker
 ------------------------------------------------
-Debian 官方 \`docker.io\` + \`docker-compose\`（v2），开机自启。
+${DOCKER_LABEL}
 
   docker --version
   docker compose version
