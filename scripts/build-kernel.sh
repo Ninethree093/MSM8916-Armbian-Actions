@@ -126,6 +126,20 @@ for sym in CONFIG_MODULES CONFIG_EXT4_FS CONFIG_USB_GADGET CONFIG_USB_CONFIGFS C
 done
 [ "$miss" -eq 0 ] || exit 1
 
+# 片段里的符号如果依赖没满足（或者这个内核版本根本没有该符号），olddefconfig 会
+# **静默丢掉**，日志里一个字都没有。结果就是"我明明写了 CONFIG_USB_NET_QMI_WWAN"，
+# 插上 4G 棒才发现没有 wwan0。这里点名打出来，不致命但必须可见。
+dropped=0
+while IFS= read -r line; do
+  case "$line" in
+    CONFIG_*=*) ;;
+    *) continue ;;
+  esac
+  sym=${line%%=*}
+  grep -q "^${sym}=" .config || { echo "  ! 未生效：$sym"; dropped=$((dropped+1)); }
+done < "$REPO/config/kernel-fragment.config"
+[ "$dropped" -eq 0 ] || echo "::warning::片段里有 $dropped 个符号没进 .config（多半是内核版本里没有这个名字）"
+
 # ---- 5. 编译 ----
 log "编译 Image.gz + modules"
 make -j"$(nproc)" ARCH=$ARCH CROSS_COMPILE=$CROSS Image.gz modules
