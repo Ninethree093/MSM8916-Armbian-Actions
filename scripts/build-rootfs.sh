@@ -226,11 +226,14 @@ sudo du -sh "$OUT" || true
 log "裁剪 man / doc / 多余 locale"
 sudo find "$OUT/usr/share/man" -mindepth 1 -delete 2>/dev/null || true
 if [ -d "$OUT/usr/share/doc" ]; then
-  sudo find "$OUT/usr/share/doc" -mindepth 2 -maxdepth 2 \
-    ! -name copyright ! -name 'changelog.Debian*' -delete 2>/dev/null || true
+  # 注意别用 `-maxdepth 2 -delete`：包里常见 doc/<pkg>/html/*.html 这种三层结构，
+  # 限制深度会留下整棵子树，而且 find 还会因为"目录非空"报错退出。
+  # 这里按类型分两遍：先删文件/链接（任意深度），再删已经空掉的目录。
+  sudo find "$OUT/usr/share/doc" -mindepth 2 ! -name copyright ! -type d -delete 2>/dev/null || true
+  sudo find "$OUT/usr/share/doc" -mindepth 2 -type d -empty -delete 2>/dev/null || true
 fi
-sudo find "$OUT/usr/share/locale" -mindepth 1 -maxdepth 1 \
-  ! -name 'zh*' ! -name 'en*' ! -name locale.alias -exec rm -rf {} + 2>/dev/null || true
+sudo find "$OUT/usr/share/locale" -mindepth 1 -maxdepth 1 -type d \
+  ! -name 'zh*' ! -name 'en*' -exec rm -rf -- {} + 2>/dev/null || true
 echo "  man:    $(sudo du -sh "$OUT/usr/share/man" 2>/dev/null | cut -f1)"
 echo "  doc:    $(sudo du -sh "$OUT/usr/share/doc" 2>/dev/null | cut -f1)"
 echo "  locale: $(sudo du -sh "$OUT/usr/share/locale" 2>/dev/null | cut -f1)"
