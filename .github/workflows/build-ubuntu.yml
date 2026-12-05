@@ -39,6 +39,13 @@ on:
         description: '发布到 Release'
         type: boolean
         default: true
+      runner:
+        description: '构建机：x86（默认）/ arm（原生 arm64，rootfs 构建快一个数量级）'
+        type: choice
+        options:
+          - x86
+          - arm
+        default: 'x86'
 
 permissions:
   contents: write
@@ -52,6 +59,7 @@ jobs:
       device: ${{ inputs.device }}
       kver_major: ${{ inputs.kver_major }}
       upload: ${{ inputs.upload }}
+      runner: ${{ inputs.runner }}
     permissions:
       contents: write
       actions: write

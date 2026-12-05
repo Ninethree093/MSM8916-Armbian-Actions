@@ -34,6 +34,10 @@ on:
         description: '发布到 Release'
         type: boolean
         default: true
+      runner:
+        description: '构建机架构：x86（默认，交叉编译 + qemu）/ arm（原生，rootfs 快一个数量级）'
+        type: string
+        default: 'x86'
 
 permissions:
   contents: write
@@ -41,7 +45,7 @@ permissions:
 
 jobs:
   setup:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner == 'arm' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     outputs:
       devices: ${{ steps.p.outputs.devices }}
       distros: ${{ steps.p.outputs.distros }}
@@ -98,7 +102,7 @@ jobs:
 
   kernel:
     needs: setup
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner == 'arm' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -106,9 +110,12 @@ jobs:
       - name: 依赖
         run: |
           sudo apt-get update -qq
+          # 原生 arm64 runner 不需要交叉编译器（装上也用不到，还多下 ~100MB）
+          CROSS_PKG=""
+          [ "$(uname -m)" = "x86_64" ] && CROSS_PKG=gcc-aarch64-linux-gnu
           sudo apt-get install -y -qq --no-install-recommends \
             build-essential bc bison flex libssl-dev libelf-dev \
-            dwarves rsync cpio kmod zstd jq gcc-aarch64-linux-gnu \
+            dwarves rsync cpio kmod zstd jq $CROSS_PKG \
             device-tree-compiler
 
       - name: 编译内核
@@ -140,7 +147,7 @@ jobs:
 
   image:
     needs: [setup, kernel]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner == 'arm' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -160,8 +167,11 @@ jobs:
       - name: 依赖
         run: |
           sudo apt-get update -qq
+          # qemu 只在 x86 上需要；原生 arm64 直接跑，装了纯属浪费
+          QEMU_PKG="qemu-user-static binfmt-support"
+          [ "$(uname -m)" = "aarch64" ] && QEMU_PKG=""
           sudo apt-get install -y -qq --no-install-recommends \
-            mmdebstrap qemu-user-static binfmt-support e2fsprogs zstd jq uuid-runtime
+            mmdebstrap $QEMU_PKG e2fsprogs zstd jq uuid-runtime
 
       - name: 制作 rootfs
         env:

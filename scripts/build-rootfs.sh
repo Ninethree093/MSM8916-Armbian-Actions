@@ -49,31 +49,48 @@ cleanup() {
 }
 
 # ---- 1. 依赖与 binfmt ----
-log "安装依赖"
+# 宿主架构决定走哪条路：
+#   x86_64  → qemu-user 二进制翻译（一条 arm64 指令翻成几条 x86，postinst 慢 2~3 倍）
+#   aarch64 → 原生执行，不需要 qemu/binfmt，bootstrap 从 36 分钟降到几分钟
+# 两者产出的 rootfs 完全一样，只是速度差一个数量级。
+HOST_ARCH="$(uname -m)"
+NATIVE=0
+[ "$HOST_ARCH" = "aarch64" ] && NATIVE=1
+
+log "安装依赖（宿主 $HOST_ARCH）"
 sudo apt-get update -qq
-sudo apt-get install -y -qq --no-install-recommends \
-  mmdebstrap qemu-user-static binfmt-support e2fsprogs zstd jq \
-  debian-archive-keyring ubuntu-keyring \
-  arch-test
-
-log "检查 arm64 二进制执行"
-if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
-  sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc 2>/dev/null || true
-  sudo systemctl restart systemd-binfmt 2>/dev/null || sudo update-binfmts --enable qemu-aarch64 || true
-fi
-if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
-  echo "::error::binfmt_misc 里没有 qemu-aarch64，无法在 x86 上执行 arm64 二进制"
-  exit 1
-fi
-echo "  ✓ qemu-aarch64 已注册"
-
-# mmdebstrap 会用 arch-test 判断能否执行目标架构二进制，缺了它直接报
-# "E: install arch-test for foreign architecture support"
-if arch-test arm64 >/dev/null 2>&1; then
-  echo "  ✓ arch-test arm64 通过"
+if [ "$NATIVE" -eq 1 ]; then
+  sudo apt-get install -y -qq --no-install-recommends \
+    mmdebstrap e2fsprogs zstd jq debian-archive-keyring ubuntu-keyring
 else
-  echo "::error::arch-test 判定宿主无法执行 arm64 二进制（binfmt 已注册但仍失败）"
-  exit 1
+  sudo apt-get install -y -qq --no-install-recommends \
+    mmdebstrap qemu-user-static binfmt-support e2fsprogs zstd jq \
+    debian-archive-keyring ubuntu-keyring \
+    arch-test
+fi
+
+if [ "$NATIVE" -eq 1 ]; then
+  echo "  ✓ 原生 arm64，跳过 qemu/binfmt 检查"
+else
+  log "检查 arm64 二进制执行"
+  if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+    sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc 2>/dev/null || true
+    sudo systemctl restart systemd-binfmt 2>/dev/null || sudo update-binfmts --enable qemu-aarch64 || true
+  fi
+  if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+    echo "::error::binfmt_misc 里没有 qemu-aarch64，无法在 x86 上执行 arm64 二进制"
+    exit 1
+  fi
+  echo "  ✓ qemu-aarch64 已注册"
+
+  # mmdebstrap 会用 arch-test 判断能否执行目标架构二进制，缺了它直接报
+  # "E: install arch-test for foreign architecture support"
+  if arch-test arm64 >/dev/null 2>&1; then
+    echo "  ✓ arch-test arm64 通过"
+  else
+    echo "::error::arch-test 判定宿主无法执行 arm64 二进制（binfmt 已注册但仍失败）"
+    exit 1
+  fi
 fi
 
 # ---- 2. bootstrap ----
@@ -155,14 +172,40 @@ echo "  ✓ overlay 脚本都有 +x（$(echo 7) + automount/svc/fsearch)"
 
 # 注意 mmdebstrap 的调用形式：mmdebstrap [选项] [SUITE [TARGET [MIRROR...]]]
 # mirror 是**位置参数**，没有 --mirror 这个选项（写成 --mirror 会报 Unknown option）。
+#
+# 两个体积/时间相关的选项，两套发行版共用，写进数组免得改一处漏一处：
+#
+# 1) Install-Recommends / Suggests 显式写死 false。
+#    mmdebstrap 默认本来就不装 recommends（这点容易记错，实测 Debian bootstrap
+#    944MB、Ubuntu 935MB，两边包数 409 / 394、Installed-Size 846MB / 858MB，
+#    基本一致 —— 大不是被 recommends 撑起来的）。写成 --aptopt 的真正价值是
+#    它会落进 chroot 的 /etc/apt/apt.conf.d/99mmdebstrap：后面 chroot 里的
+#    apt-get（装 cockpit-files backports、以后加的任何 apt 操作）也跟着瘦。
+#
+# 2) dpkg 的 path-exclude，直接不落盘 man / doc / 非中英文 locale。
+#    实测（设备上 Debian 13 镜像）：man 23MB、doc 36MB、locale 89MB，
+#    合计 148MB，而且几千个小文件在 qemu 下逐个 unpack 也要时间。
+#    locale 只留 zh*（简繁）和 en*，中文界面照旧；copyright 保留，credits 不计。
+MMD_COMMON=(
+  --architectures=arm64 --variant=minbase
+  --aptopt='APT::Install-Recommends "false";'
+  --aptopt='APT::Install-Suggests "false";'
+  --dpkgopt='path-exclude=/usr/share/man/*'
+  --dpkgopt='path-exclude=/usr/share/doc/*'
+  --dpkgopt='path-include=/usr/share/doc/*/copyright'
+  --dpkgopt='path-exclude=/usr/share/locale/*'
+  --dpkgopt='path-include=/usr/share/locale/locale.alias'
+  --dpkgopt='path-include=/usr/share/locale/zh*'
+  --dpkgopt='path-include=/usr/share/locale/en*'
+)
 case "$DISTRO" in
   ubuntu)
-    sudo mmdebstrap --architectures=arm64 --variant=minbase \
+    sudo mmdebstrap "${MMD_COMMON[@]}" \
       --components=main,universe --include="$PKGS" \
       "$SUITE" "$OUT" "$MIRROR"
     ;;
   debian)
-    sudo mmdebstrap --architectures=arm64 --variant=minbase \
+    sudo mmdebstrap "${MMD_COMMON[@]}" \
       --include="$PKGS" \
       "$SUITE" "$OUT" "$MIRROR"
     ;;
@@ -175,6 +218,26 @@ log "bootstrap 完成"
 # 否则 set -e 会在一条无关紧要的命令上把整个 job 干掉 —— #5 就是死在 du 的退出码上。
 sudo du -sh "$OUT" || true
 [ -x "$OUT/bin/bash" ] || { echo "::error::rootfs 里没有 /bin/bash，bootstrap 不完整"; exit 1; }
+
+# 裁剪兜底：path-exclude 是"装的时候不落盘"，这里再扫一遍已经落下的。
+# 两个作用：① 万一个别包在 postinst 里自己生成了这些文件，也能清掉；
+#           ② 顺手把空目录也删了，du/inode 都好看。
+# 注意顺序：必须在铺 overlay 之前跑，否则会把 /usr/share/doc/msm8916 一起清掉。
+log "裁剪 man / doc / 多余 locale"
+sudo find "$OUT/usr/share/man" -mindepth 1 -delete 2>/dev/null || true
+if [ -d "$OUT/usr/share/doc" ]; then
+  sudo find "$OUT/usr/share/doc" -mindepth 2 -maxdepth 2 \
+    ! -name copyright ! -name 'changelog.Debian*' -delete 2>/dev/null || true
+fi
+sudo find "$OUT/usr/share/locale" -mindepth 1 -maxdepth 1 \
+  ! -name 'zh*' ! -name 'en*' ! -name locale.alias -exec rm -rf {} + 2>/dev/null || true
+echo "  man:    $(sudo du -sh "$OUT/usr/share/man" 2>/dev/null | cut -f1)"
+echo "  doc:    $(sudo du -sh "$OUT/usr/share/doc" 2>/dev/null | cut -f1)"
+echo "  locale: $(sudo du -sh "$OUT/usr/share/locale" 2>/dev/null | cut -f1)"
+if [ ! -d "$OUT/usr/share/locale/zh_CN" ]; then
+  echo "::warning::/usr/share/locale/zh_CN 不存在，中文界面可能回落到英文"
+fi
+sudo du -sh "$OUT" || true
 
 # apt 是用户以后装软件的唯一入口，缺了这张卡就是废的。
 # Ubuntu #1 的教训：mmdebstrap 是 --mode=root 跑的（apt-get 用的是宿主机的，

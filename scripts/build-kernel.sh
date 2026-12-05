@@ -22,6 +22,12 @@ OUT="${OUT:-$PWD/out/kernel}"
 WORK="${WORK:-$PWD/work/kernel}"
 ARCH=arm64
 CROSS=aarch64-linux-gnu-
+# 原生 arm64 宿主（GitHub 的 ubuntu-24.04-arm runner）上跑，就不该再套一层交叉
+# 编译器：本地 gcc 就是 arm64，CROSS 留空 make 才会走本地工具链。
+# x86 宿主维持交叉编译不变。
+if [ "$(uname -m)" = "aarch64" ]; then
+    CROSS=""
+fi
 
 log() { printf '\n=== %s ===\n' "$*"; }
 
